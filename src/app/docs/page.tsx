@@ -55,6 +55,8 @@ interface Endpoint {
   headers: Record<string, string>;
   response: any;
   requires?: { env: string; label: string; isOptional?: boolean };
+  /** Selos de autoridade técnica/regulatória renderizados no sub-header. */
+  badges?: { label: string; tone?: "official" | "info" }[];
 }
 
 const endpoints: Record<string, Endpoint[]> = {
@@ -209,25 +211,28 @@ const endpoints: Record<string, Endpoint[]> = {
     {
       title: "Câmbio (Moedas)",
       method: "GET",
-      path: "/v1/cambio/{pares}",
-      strategy: "Direct + Normalized Cache",
-      cache: "Hard: 30 min",
-      providers: ["AwesomeAPI"],
-      description: "Cotações de moedas. Suporta múltiplos pares separados por vírgula.",
-      params: [
-        { name: "pares", type: "string", description: "Ex: USD-BRL,EUR-BRL." }
+      path: "/v1/financeiro/cambio/{pares}",
+      strategy: "Tiered Hedge — PTAX → AwesomeAPI",
+      cache: "Hard: 3 min (chave normalizada)",
+      providers: ["BrasilAPI (PTAX)", "BCB Olinda (PTAX)", "AwesomeAPI"],
+      badges: [
+        { label: "Dados Oficiais PTAX (Banco Central)", tone: "official" }
       ],
-      headers: { "X-Cache": "MISS" },
-      response: {
-        USDBRL: {
-          code: "USD",
-          codein: "BRL",
-          name: "Dólar Americano/Real Brasileiro",
-          high: "5.1234",
-          low: "5.0123",
-          bid: "5.0890"
+      description: "Cotações com prioridade para o PTAX oficial do Banco Central (regulatório, fiscal, contábil). Tier 1: hedge entre BrasilAPI e BCB Olinda — vence o primeiro a responder. Tier 2: cascata para AwesomeAPI quando o par não é PTAX-elegível (cripto, cross-currency sem BRL) ou ambos providers oficiais estão indisponíveis. Suporta múltiplos pares separados por vírgula.",
+      params: [
+        { name: "pares", type: "string", description: "Ex: USD-BRL,EUR-BRL. PTAX cobre USD, EUR, GBP, JPY, CHF, CAD, AUD, DKK, NOK, SEK, ARS, MXN, TRY, ZAR, CNY, HKD vs BRL. Demais pares caem no AwesomeAPI." }
+      ],
+      headers: { "X-Cache": "MISS", "X-Tier": "PTAX" },
+      response: [
+        {
+          moedaOriginal: "USD",
+          moedaDestino: "BRL",
+          valorCompra: 5.4521,
+          valorVenda: 5.4527,
+          variacao: null,
+          dataHoraAtualizacao: "2026-05-09T13:11:01"
         }
-      }
+      ]
     },
     {
       title: "Boletos (Parser)",
@@ -647,8 +652,8 @@ export default function DocsPage() {
                         {endpoint.requires && (
                           <div className={cn(
                             "flex items-center gap-1.5 py-1 px-2 rounded-md",
-                            endpoint.requires.isOptional 
-                              ? "bg-blue-500/10 border border-blue-500/20" 
+                            endpoint.requires.isOptional
+                              ? "bg-blue-500/10 border border-blue-500/20"
                               : "bg-red-500/10 border border-red-500/20"
                           )}>
                             <Shield className={cn("w-3 h-3", endpoint.requires.isOptional ? "text-blue-400" : "text-red-500")} />
@@ -658,6 +663,32 @@ export default function DocsPage() {
                             )}>
                               {endpoint.requires.isOptional ? "Configuração Opcional" : "Requisição Autenticada"}
                             </span>
+                          </div>
+                        )}
+                        {endpoint.badges && endpoint.badges.length > 0 && (
+                          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-1">
+                            {endpoint.badges.map((badge) => (
+                              <div
+                                key={badge.label}
+                                className={cn(
+                                  "flex items-center gap-1.5 py-1 px-2 rounded-md",
+                                  badge.tone === "official"
+                                    ? "bg-emerald-500/10 border border-emerald-500/20"
+                                    : "bg-blue-500/10 border border-blue-500/20"
+                                )}
+                              >
+                                <Shield className={cn(
+                                  "w-3 h-3",
+                                  badge.tone === "official" ? "text-emerald-400" : "text-blue-400"
+                                )} />
+                                <span className={cn(
+                                  "text-[9px] font-bold uppercase tracking-tighter",
+                                  badge.tone === "official" ? "text-emerald-400" : "text-blue-400"
+                                )}>
+                                  {badge.label}
+                                </span>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
