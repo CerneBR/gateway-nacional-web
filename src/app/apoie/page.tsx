@@ -28,12 +28,14 @@ const Github = ({ className }: { className?: string }) => (
     <path d="M9 18c-4.51 2-5-2-7-2" />
   </svg>
 );
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 export default function ApoiePage() {
-  const pixKey = "pix@cerne.dev.br";
+  const pixKey = "ffbf871f-5d47-4337-b069-856ef619a4d9";
+  const githubUrl = "https://github.com/Jovinull/gateway-nacional";
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(pixKey);
@@ -105,10 +107,18 @@ export default function ApoiePage() {
               </p>
               
               <div className="mt-8">
-                <Button variant="outline" className="w-full border-primary/20 text-primary hover:bg-primary/10 font-bold h-12 flex items-center gap-2">
+                <a 
+                  href={githubUrl} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "w-full border-primary/20 text-primary hover:bg-primary/10 font-bold h-12 flex items-center justify-center gap-2"
+                  )}
+                >
                   <Github className="w-4 h-4" />
                   Dar Estrela no GitHub
-                </Button>
+                </a>
               </div>
             </CardContent>
           </Card>
@@ -127,9 +137,17 @@ export default function ApoiePage() {
               </p>
               
               <div className="mt-8">
-                <Button variant="outline" className="w-full border-white/10 hover:bg-white/5 text-white font-bold h-12">
+                <a 
+                  href={`${githubUrl}/pulls`} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "w-full border-white/10 hover:bg-white/5 text-white font-bold h-12 flex items-center justify-center gap-2"
+                  )}
+                >
                   Contribuir com Código
-                </Button>
+                </a>
               </div>
             </CardContent>
           </Card>
