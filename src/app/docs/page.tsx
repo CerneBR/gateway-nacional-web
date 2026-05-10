@@ -183,6 +183,30 @@ const endpoints: Record<string, Endpoint[]> = {
       }
     },
     {
+      title: "PIX (Participantes)",
+      method: "GET",
+      path: "/v1/financeiro/pix/participants",
+      strategy: "Cascata Inteligente (BrasilAPI → BCB CSV)",
+      cache: "Refresh-Ahead (6h/24h)",
+      providers: ["BrasilAPI", "BCB (CSV Oficial)"],
+      description: "Listagem completa de instituições participantes do arranjo PIX. Implementa retry retroativo de até 7 dias para garantir snapshot mesmo em feriados bancários.",
+      params: [],
+      headers: { "X-Source": "BCB", "X-Cache": "HIT" },
+      response: {
+        total: 856,
+        data_referencia: "2026-05-09",
+        fonte: "BrasilAPI",
+        participantes: [
+          {
+            ispb: "00000000",
+            nome: "BANCO DO BRASIL S.A.",
+            nome_extenso: "BANCO DO BRASIL S.A.",
+            inicio_operacao: "2020-11-03T09:30:00Z"
+          }
+        ]
+      }
+    },
+    {
       title: "Câmbio (Moedas)",
       method: "GET",
       path: "/v1/cambio/{pares}",
