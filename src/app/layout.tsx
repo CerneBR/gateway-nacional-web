@@ -5,6 +5,7 @@ import Link from "next/link";
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
 import { Button } from "@/components/ui/button";
+import { MobileNav } from "@/components/MobileNav";
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
@@ -26,20 +27,33 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: {
-    default: "Cerne | Gateway Nacional de APIs",
+    default: "Cerne | Gateway Nacional de APIs (Self-Host)",
     template: "%s | Cerne",
   },
-  description: "A infraestrutura de dados definitiva para o Brasil. APIs ultra-rápidas com Hedged Requests e Refresh-Ahead Cache.",
+  description: "Latência zero, Hedged Requests e resiliência extrema para consultas de CEP, CNPJ e FIPE. A infraestrutura de dados definitiva para o Brasil.",
   metadataBase: new URL("http://cernebr.dev.br/"),
   openGraph: {
-    title: "Cerne | Gateway Nacional de APIs",
-    description: "Latência Zero. Resiliência Absoluta.",
+    title: "Cerne | Gateway Nacional de APIs (Self-Host)",
+    description: "Latência zero, Hedged Requests e resiliência extrema para o Brasil.",
     url: "http://cernebr.dev.br/",
-    siteName: "Cerne",
-    images: ["/og-image.png"],
+    siteName: "Cerne API Gateway",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Cerne API Gateway - Resiliência Extrema",
+      }
+    ],
     locale: "pt_BR",
     type: "website",
   },
+  twitter: {
+    card: "summary_large_image",
+    title: "Cerne | Gateway Nacional de APIs (Self-Host)",
+    description: "Infraestrutura nacional de APIs ultra-resilientes.",
+    images: ["/og-image.png"],
+  }
 };
 
 export default function RootLayout({
@@ -68,11 +82,12 @@ export default function RootLayout({
               </div>
             </div>
             <div className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
-              <a href="#" className="hover:text-primary transition-colors">APIs</a>
+              <Link href="/" className="hover:text-primary transition-colors">Home</Link>
               <Link href="/docs" className="hover:text-primary transition-colors">Docs</Link>
               <a href="#" className="hover:text-primary transition-colors">Preços</a>
               <Button size="sm" className="bg-primary text-primary-foreground font-bold">Dashboard</Button>
             </div>
+            <MobileNav />
           </nav>
         </header>
         <main className="flex-grow">
