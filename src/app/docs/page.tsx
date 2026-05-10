@@ -207,6 +207,23 @@ const endpoints: Record<string, Endpoint[]> = {
           codigo_ibge: "3550308"
         }
       ]
+    },
+    {
+      title: "DDD (ANATEL)",
+      method: "GET",
+      path: "/v1/cadastral/ddd/{ddd}",
+      strategy: "In-Memory Snapshot (ANATEL)",
+      cache: "Soft: 90d / Hard: 365d",
+      providers: ["ANATEL (Quadro Nacional)"],
+      description: "Consulta do mapeamento oficial DDD -> UF e cidades atendidas. Snapshot persistente para garantir disponibilidade offline.",
+      params: [
+        { name: "ddd", type: "string", description: "Código de 2 dígitos (ex: 11)." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: {
+        state: "SP",
+        cities: ["SÃO PAULO", "OSASCO", "GUARULHOS"]
+      }
     }
   ],
   financeiro: [
@@ -408,6 +425,50 @@ const endpoints: Record<string, Endpoint[]> = {
         patrimonio_liquido: "150000000.00",
         administrador: "BANCO EXEMPLO S.A."
       }
+    },
+    {
+      title: "B3 - Tickers (Ações)",
+      method: "GET",
+      path: "/v1/financeiro/b3/acoes",
+      strategy: "Parallel Multi-Page Aggregator",
+      cache: "Soft: 7d / Hard: 30d",
+      providers: ["B3 (Oficial)"],
+      description: "Listagem completa de ações listadas na B3 (~600 emissoras). Agrega todas as páginas oficiais em paralelo na primeira chamada.",
+      params: [],
+      headers: { "X-Cache": "HIT", "X-Latency": "<5ms" },
+      response: [
+        {
+          code_CVM: "01023",
+          issuing_company: "PETR",
+          company_name: "PETROLEO BRASILEIRO S.A. PETROBRAS",
+          trading_name: "PETROBRAS",
+          cnpj: "33000167000101",
+          status: "LISTED",
+          type: "ACOES"
+        }
+      ]
+    },
+    {
+      title: "B3 - Tickers (Fundos)",
+      method: "GET",
+      path: "/v1/financeiro/b3/fundos/{tipo}",
+      strategy: "Parallel Multi-Page Aggregator",
+      cache: "Soft: 7d / Hard: 30d",
+      providers: ["B3 (Oficial)"],
+      description: "Listagem de tickers de fundos B3 (FII, FIAGRO, FIP, etc). Aceita normalização de hífen/underscore no tipo.",
+      params: [
+        { name: "tipo", type: "string", description: "FII, FIAGRO-FII, FIA, etc." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: [
+        {
+          id: 12345,
+          type_name: "Fundo de Investimento Imobiliário",
+          acronym: "MXRF11",
+          fund_name: "MAXI RENDA FII",
+          trading_name: "MAXI RENDA"
+        }
+      ]
     }
   ],
   veicular: [
