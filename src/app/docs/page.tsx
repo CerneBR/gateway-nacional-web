@@ -460,7 +460,7 @@ export default function DocsPage() {
     : [];
 
   return (
-    <div className="flex min-h-screen bg-background pt-16">
+    <div className="flex min-h-screen bg-background pt-20">
       <div className="fixed inset-0 bg-noise pointer-events-none opacity-[0.03] z-[120]" />
       
       {/* Sidebar - Desktop Only */}
