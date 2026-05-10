@@ -84,7 +84,7 @@ export default function RootLayout({
             <div className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
               <Link href="/" className="hover:text-primary transition-colors">Home</Link>
               <Link href="/docs" className="hover:text-primary transition-colors">Docs</Link>
-              <a href="#" className="hover:text-primary transition-colors">Preços</a>
+              <Link href="/apoie" className="hover:text-primary transition-colors">Apoie</Link>
               <Button size="sm" className="bg-primary text-primary-foreground font-bold">Dashboard</Button>
             </div>
             <MobileNav />

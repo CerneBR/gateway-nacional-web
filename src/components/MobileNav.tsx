@@ -31,7 +31,7 @@ export function MobileNav() {
           <div className="flex flex-col gap-3">
             <Link href="/" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Home</Link>
             <Link href="/docs" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Documentação</Link>
-            <Link href="#" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Preços</Link>
+            <Link href="/apoie" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Apoie</Link>
           </div>
           
           <div className="border-t border-white/5 pt-6">

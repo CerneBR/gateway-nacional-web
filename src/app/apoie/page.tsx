@@ -1,0 +1,129 @@
+"use client";
+
+import React from "react";
+import { motion } from "framer-motion";
+import { 
+  Coffee, 
+  Star, 
+  GitPullRequest, 
+  ArrowRight, 
+  Heart,
+  Copy,
+  Github
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+
+export default function ApoiePage() {
+  const pixKey = "pix@cerne.dev.br";
+
+  const copyToClipboard = () => {
+    navigator.clipboard.writeText(pixKey);
+    // In a real app, we'd add a toast notification here
+  };
+
+  return (
+    <div className="flex flex-col min-h-screen bg-background bg-grid selection:bg-primary/30 pt-32 pb-24 px-4 overflow-x-hidden">
+      <div className="fixed inset-0 bg-noise z-50 pointer-events-none" />
+      
+      <div className="container mx-auto max-w-5xl relative z-10">
+        <header className="text-center mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+          >
+            <Badge variant="outline" className="mb-6 border-primary/20 text-primary bg-primary/5 px-4 py-1 rounded-full text-xs font-mono uppercase tracking-widest">
+              Open Source Initiative
+            </Badge>
+            <h1 className="text-4xl sm:text-6xl md:text-7xl font-bold tracking-tighter mb-8 bg-clip-text text-transparent bg-gradient-to-b from-white to-white/40 leading-[1.1]">
+              100% Free. <br />
+              <span className="text-primary text-glow">100% Open Source.</span>
+            </h1>
+            <p className="text-lg sm:text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed">
+              O Cerne é e sempre será gratuito para self-host. Mas se este gateway está salvando o tempo (e os recursos) da sua infraestrutura, considere apoiar um dev cabeçudo do nordeste a manter o projeto vivo!
+            </p>
+          </motion.div>
+        </header>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+          {/* Card 1: O Cafezinho */}
+          <Card className="bg-[#0a0a0a] border-white/5 hover:border-primary/20 transition-all group">
+            <CardHeader className="p-8 pb-0">
+              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-6 group-hover:scale-110 transition-transform">
+                <Coffee className="w-6 h-6" />
+              </div>
+              <CardTitle className="text-2xl font-bold tracking-tight">O Cafezinho</CardTitle>
+            </CardHeader>
+            <CardContent className="p-8 pt-4 flex flex-col justify-between h-[300px]">
+              <p className="text-muted-foreground text-sm leading-relaxed">
+                Apoio financeiro direto para manter os servidores, pagar os energéticos e garantir que as atualizações não parem. Qualquer valor é um incentivo gigante.
+              </p>
+              
+              <div className="mt-8 space-y-4">
+                <div className="p-4 rounded-xl bg-black border border-white/10 flex items-center justify-between">
+                  <code className="text-xs font-mono text-primary truncate mr-2">{pixKey}</code>
+                  <Button size="icon-xs" variant="ghost" onClick={copyToClipboard} className="hover:text-primary shrink-0">
+                    <Copy className="w-3 h-3" />
+                  </Button>
+                </div>
+                <Button className="w-full bg-primary text-black font-bold h-10 group/btn">
+                  Revelar QR Code <ArrowRight className="ml-2 w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 2: O Hype */}
+          <Card className="bg-[#0a0a0a] border-white/5 hover:border-primary/20 transition-all group">
+            <CardHeader className="p-8 pb-0">
+              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-6 group-hover:scale-110 transition-transform">
+                <Star className="w-6 h-6" />
+              </div>
+              <CardTitle className="text-2xl font-bold tracking-tight">O Hype</CardTitle>
+            </CardHeader>
+            <CardContent className="p-8 pt-4 flex flex-col justify-between h-[300px]">
+              <p className="text-muted-foreground text-sm leading-relaxed">
+                Grana tá curta? Sem problemas! Deixar uma estrela no nosso repositório ajuda o projeto a ganhar relevância nacional e atrai novos contribuidores.
+              </p>
+              
+              <div className="mt-8">
+                <Button variant="outline" className="w-full border-primary/20 text-primary hover:bg-primary/10 font-bold h-12 flex items-center gap-2">
+                  <Github className="w-4 h-4" />
+                  Dar Estrela no GitHub
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 3: A Mão na Massa */}
+          <Card className="bg-[#0a0a0a] border-white/5 hover:border-primary/20 transition-all group">
+            <CardHeader className="p-8 pb-0">
+              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-6 group-hover:scale-110 transition-transform">
+                <GitPullRequest className="w-6 h-6" />
+              </div>
+              <CardTitle className="text-2xl font-bold tracking-tight">Mão na Massa</CardTitle>
+            </CardHeader>
+            <CardContent className="p-8 pt-4 flex flex-col justify-between h-[300px]">
+              <p className="text-muted-foreground text-sm leading-relaxed">
+                Encontrou um bug ou quer adicionar um fallback novo no back-end Spring Boot? O código é nosso. Abra uma issue ou mande seu PR!
+              </p>
+              
+              <div className="mt-8">
+                <Button variant="outline" className="w-full border-white/10 hover:bg-white/5 text-white font-bold h-12">
+                  Contribuir com Código
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <footer className="mt-32 text-center">
+          <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/[0.02] border border-white/5 text-sm text-muted-foreground">
+            Feito com <Heart className="w-4 h-4 text-red-500 fill-red-500" /> por devs para devs.
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
