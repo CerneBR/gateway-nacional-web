@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import Image from "next/image";
+import Link from "next/link";
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
 import { Button } from "@/components/ui/button";
@@ -68,7 +69,7 @@ export default function RootLayout({
             </div>
             <div className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
               <a href="#" className="hover:text-primary transition-colors">APIs</a>
-              <a href="#" className="hover:text-primary transition-colors">Docs</a>
+              <Link href="/docs" className="hover:text-primary transition-colors">Docs</Link>
               <a href="#" className="hover:text-primary transition-colors">Preços</a>
               <Button size="sm" className="bg-primary text-primary-foreground font-bold">Dashboard</Button>
             </div>
