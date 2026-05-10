@@ -1,94 +1,271 @@
-import Image from "next/image";
+"use client";
+
+import React, { useState } from "react";
+import { motion } from "framer-motion";
+import { 
+  Zap, 
+  ShieldCheck, 
+  Cpu, 
+  Globe, 
+  Terminal, 
+  Code2, 
+  Layers, 
+  Activity,
+  ArrowRight,
+  CheckCircle2,
+  Copy
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export default function Home() {
-  return (
-    <div className="relative isolate">
-      {/* Background Gradient Effect */}
-      <div
-        className="absolute inset-x-0 -top-40 -z-10 transform-gpu overflow-hidden blur-3xl sm:-top-80"
-        aria-hidden="true"
-      >
-        <div
-          className="relative left-[calc(50%-11rem)] aspect-[1155/678] w-[36.125rem] -translate-x-1/2 rotate-[30deg] bg-gradient-to-tr from-emerald-500 to-blue-600 opacity-20 sm:left-[calc(50%-30rem)] sm:w-[72.1875rem]"
-          style={{
-            clipPath:
-              'polygon(74.1% 44.1%, 100% 61.6%, 97.5% 26.9%, 85.5% 0.1%, 80.7% 2%, 72.5% 32.5%, 60.2% 62.4%, 52.4% 68.1%, 47.5% 58.3%, 45.2% 34.5%, 27.5% 76.7%, 0.1% 64.9%, 17.9% 100%, 27.6% 76.8%, 76.1% 97.7%, 74.1% 44.1%)',
-          }}
-        />
-      </div>
+  const [activeTab, setActiveTab] = useState("curl");
 
-      <section className="mx-auto max-w-7xl px-6 py-24 sm:py-32 lg:flex lg:items-center lg:gap-x-10 lg:px-8 lg:py-40">
-        <div className="mx-auto max-w-2xl lg:mx-0 lg:flex-auto">
-          <div className="flex">
-            <div className="relative rounded-full px-3 py-1 text-sm leading-6 text-emerald-500 ring-1 ring-white/10 hover:ring-white/20 transition-all duration-300">
-              <span className="font-semibold">Lançamento:</span> Infraestrutura Nacional de APIs v1.0{" "}
-              <a href="#" className="font-semibold text-white ml-1">
-                <span className="absolute inset-0" aria-hidden="true" />
-                Saiba mais <span aria-hidden="true">&rarr;</span>
-              </a>
-            </div>
-          </div>
-          <h1 className="mt-10 text-5xl font-bold tracking-tight text-white sm:text-7xl bg-clip-text text-transparent bg-gradient-to-b from-white to-white/50">
-            Acelerando o Brasil com Dados em <span className="text-emerald-500">Tempo Real.</span>
-          </h1>
-          <p className="mt-6 text-lg leading-8 text-gray-400">
-            O Gateway Nacional é a ponte ultra-rápida entre sua aplicação e as fontes de dados mais críticas do país. Performance extrema, latência mínima e disponibilidade absoluta.
-          </p>
-          <div className="mt-10 flex items-center gap-x-6">
-            <a
-              href="#"
-              className="rounded-xl bg-emerald-600 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 transition-all active:scale-95"
+  const codeExamples = {
+    curl: `curl -X GET "https://api.cernebr.dev.br/v1/cep/01001000" \\
+  -H "Authorization: Bearer YOUR_TOKEN"`,
+    ts: `import { Cerne } from "@cernebr/sdk";
+
+const cerne = new Cerne("YOUR_TOKEN");
+const data = await cerne.cadastral.getCEP("01001000");`,
+    python: `from cerne import Cerne
+
+client = Cerne("YOUR_TOKEN")
+data = client.cadastral.get_cep("01001000")`
+  };
+
+  return (
+    <div className="flex flex-col min-h-screen bg-background bg-grid selection:bg-primary/30">
+      <div className="fixed inset-0 bg-noise z-50 pointer-events-none" />
+      {/* Hero Section */}
+      <section className="relative pt-20 pb-32 overflow-hidden">
+        <div className="container mx-auto px-4 relative z-10">
+          <div className="max-w-4xl mx-auto text-center">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5 }}
             >
-              Começar Agora
-            </a>
-            <a href="#" className="text-sm font-semibold leading-6 text-white hover:text-emerald-400 transition-colors">
-              Ver Documentação <span aria-hidden="true">→</span>
-            </a>
+              <Badge variant="outline" className="mb-4 border-primary/20 text-primary bg-primary/5 px-4 py-1 rounded-full text-xs font-mono">
+                ENGINE V1.0 • HEDGED REQUESTS ACTIVE
+              </Badge>
+              <h1 className="text-5xl md:text-7xl lg:text-8xl font-bold tracking-tighter mb-6 bg-clip-text text-transparent bg-gradient-to-b from-white to-white/40">
+                Latência Zero. <br />
+                <span className="text-primary text-glow">Resiliência Absoluta.</span>
+              </h1>
+              <p className="text-lg md:text-xl text-muted-foreground mb-10 max-w-2xl mx-auto leading-relaxed">
+                A infraestrutura de dados definitiva para o Brasil. Unificando CEP, CNPJ, FIPE e mais em uma única API com failover em submilissegundos.
+              </p>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                <Button size="lg" className="h-12 px-8 text-base font-bold bg-primary text-primary-foreground hover:scale-105 transition-transform">
+                  Começar Agora <ArrowRight className="ml-2 w-4 h-4" />
+                </Button>
+                <Button size="lg" variant="outline" className="h-12 px-8 text-base font-bold border-white/10 hover:bg-white/5">
+                  Ver Documentação
+                </Button>
+              </div>
+            </motion.div>
           </div>
-        </div>
-        
-        {/* Visual Element Placeholder (Geometric Core) */}
-        <div className="mt-16 sm:mt-24 lg:mt-0 lg:flex-shrink-0 lg:flex-grow">
-          <div className="relative mx-auto w-[22.875rem] max-w-full sm:w-[35rem] lg:w-full">
-             <div className="aspect-[1/1] rounded-2xl bg-white/5 p-8 ring-1 ring-white/10 backdrop-blur-3xl overflow-hidden flex items-center justify-center">
-                <div className="relative w-full h-full animate-pulse-slow">
-                   {/* This could be a complex SVG or a 3D Canvas element later */}
-                   <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/20 to-blue-500/20 rounded-full blur-3xl" />
-                   <div className="relative flex items-center justify-center h-full">
-                      <div className="text-emerald-500 opacity-50 text-9xl font-black blur-[2px]">GN</div>
-                      <div className="absolute text-white text-5xl font-bold tracking-widest">CORE</div>
-                   </div>
+
+          {/* Interactive Terminal Mock */}
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.2, duration: 0.5 }}
+            className="mt-20 max-w-3xl mx-auto"
+          >
+            <div className="rounded-xl border border-white/10 bg-black/60 backdrop-blur-xl shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-2 border-b border-white/5 bg-white/5">
+                <div className="flex gap-1.5">
+                  <div className="w-3 h-3 rounded-full bg-red-500/20" />
+                  <div className="w-3 h-3 rounded-full bg-yellow-500/20" />
+                  <div className="w-3 h-3 rounded-full bg-green-500/20" />
                 </div>
-             </div>
+                <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">
+                  Performance Monitor
+                </div>
+              </div>
+              <div className="p-6 font-mono text-sm leading-relaxed">
+                <div className="flex items-center gap-3 mb-2">
+                  <span className="text-primary">❯</span>
+                  <span className="text-white">GET /v1/veicular/fipe/001234-5</span>
+                </div>
+                <div className="flex items-center gap-4 text-xs">
+                  <span className="text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded">200 OK</span>
+                  <span className="text-muted-foreground">34ms</span>
+                  <span className="text-blue-400">Source: Cache (Soft TTL)</span>
+                </div>
+                <div className="mt-4 text-muted-foreground italic">
+                  {"// Hedged Request: Racing 3 providers... Winner: FipeAPI (21ms)"}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* Bento Grid Features */}
+      <section className="py-24 border-t border-white/5 relative">
+        <div className="container mx-auto px-4">
+          <div className="mb-16">
+            <h2 className="text-3xl font-bold tracking-tighter mb-4">Arquitetura de Guerra</h2>
+            <p className="text-muted-foreground max-w-xl">Construído para quem não pode falhar. Nossa pilha é otimizada para consistência e velocidade.</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 auto-rows-[240px]">
+            {/* Feature 1: Hedged Requests */}
+            <Card className="md:col-span-2 md:row-span-2 bg-card border-white/5 hover:border-primary/20 transition-colors group overflow-hidden">
+              <CardContent className="p-8 h-full flex flex-col justify-between">
+                <div>
+                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mb-6 text-primary group-hover:scale-110 transition-transform">
+                    <Zap className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-2xl font-bold mb-4">Hedged Requests</h3>
+                  <p className="text-muted-foreground leading-relaxed">
+                    Não esperamos pelo provedor mais lento. Disparamos múltiplas consultas simultâneas e entregamos a resposta do primeiro que chegar. Latência da cauda (P99) reduzida em até 80%.
+                  </p>
+                </div>
+                <div className="mt-8 flex gap-2">
+                  <Badge variant="secondary" className="bg-white/5 text-[10px]">P99 OPTIMIZED</Badge>
+                  <Badge variant="secondary" className="bg-white/5 text-[10px]">RACING PROVIDERS</Badge>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Feature 2: Cache SWR */}
+            <Card className="md:col-span-1 md:row-span-1 bg-card border-white/5 hover:border-primary/20 transition-colors">
+              <CardContent className="p-6 h-full flex flex-col">
+                <Cpu className="w-5 h-5 text-primary mb-4" />
+                <h3 className="text-lg font-bold mb-2">Soft/Hard TTL</h3>
+                <p className="text-sm text-muted-foreground">Stale-While-Revalidate agressivo. Seus dados estão sempre prontos antes mesmo de você pedir.</p>
+              </CardContent>
+            </Card>
+
+            {/* Feature 3: Multi-Provider */}
+            <Card className="md:col-span-1 md:row-span-1 bg-card border-white/5 hover:border-primary/20 transition-colors">
+              <CardContent className="p-6 h-full flex flex-col">
+                <Layers className="w-5 h-5 text-primary mb-4" />
+                <h3 className="text-lg font-bold mb-2">Fallback Infinito</h3>
+                <p className="text-sm text-muted-foreground">Integração com 10+ provedores por domínio. Se um cai, o Cerne nem sente.</p>
+              </CardContent>
+            </Card>
+
+            {/* Feature 4: Global Infra */}
+            <Card className="md:col-span-2 md:row-span-1 bg-card border-white/5 hover:border-primary/20 transition-colors relative overflow-hidden group">
+              <CardContent className="p-8 h-full flex items-center gap-8">
+                <div className="flex-1">
+                  <h3 className="text-xl font-bold mb-2">Infraestrutura Nacional</h3>
+                  <p className="text-sm text-muted-foreground">Nós operamos perto dos dados. Menos saltos, mais velocidade para aplicações brasileiras.</p>
+                </div>
+                <div className="hidden sm:block opacity-20 group-hover:opacity-40 transition-opacity">
+                  <Globe className="w-32 h-32" />
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </section>
 
-      {/* Feature Section Placeholder */}
-      <section className="mx-auto max-w-7xl px-6 py-24 sm:py-32 lg:px-8 border-t border-white/5">
-        <div className="mx-auto max-w-2xl lg:text-center">
-          <h2 className="text-base font-semibold leading-7 text-emerald-500 uppercase tracking-widest">Eficiência Total</h2>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Tudo o que você precisa para escalar.
-          </p>
+      {/* Developer Experience Section */}
+      <section className="py-24 border-t border-white/5 bg-black/20">
+        <div className="container mx-auto px-4">
+          <div className="max-w-5xl mx-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
+              <div>
+                <h2 className="text-4xl font-bold tracking-tighter mb-6">Developer First, <br />Sempre.</h2>
+                <div className="space-y-6">
+                  {[
+                    "Documentação Swagger nativa e atualizada.",
+                    "SDKs oficiais para TS, Go e Python.",
+                    "Dashboard em tempo real para monitorar latência.",
+                    "Logs detalhados de cada Hedged Request."
+                  ].map((item, i) => (
+                    <div key={i} className="flex items-center gap-3 text-muted-foreground">
+                      <CheckCircle2 className="w-5 h-5 text-primary" />
+                      <span>{item}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-10">
+                  <Button variant="link" className="text-primary p-0 h-auto font-bold text-lg hover:no-underline">
+                    Explorar APIs disponíveis <ArrowRight className="ml-2 w-5 h-5" />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="relative">
+                <div className="absolute -inset-1 bg-gradient-to-r from-primary/50 to-blue-500/50 rounded-2xl blur opacity-20" />
+                <Card className="relative bg-[#0d0d0d] border-white/10 overflow-hidden">
+                  <Tabs defaultValue="curl" className="w-full">
+                    <div className="px-4 pt-4 flex items-center justify-between border-b border-white/5">
+                      <TabsList className="bg-transparent border-none p-0 gap-4">
+                        <TabsTrigger value="curl" className="data-[state=active]:bg-transparent data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none px-0 pb-2">cURL</TabsTrigger>
+                        <TabsTrigger value="ts" className="data-[state=active]:bg-transparent data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none px-0 pb-2">TypeScript</TabsTrigger>
+                        <TabsTrigger value="python" className="data-[state=active]:bg-transparent data-[state=active]:text-primary border-b-2 border-transparent data-[state=active]:border-primary rounded-none px-0 pb-2">Python</TabsTrigger>
+                      </TabsList>
+                      <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-white">
+                        <Copy className="w-4 h-4" />
+                      </Button>
+                    </div>
+                    <CardContent className="p-0 font-mono text-sm">
+                      <TabsContent value="curl" className="p-6 m-0">
+                        <pre className="text-emerald-400 overflow-x-auto"><code>{codeExamples.curl}</code></pre>
+                      </TabsContent>
+                      <TabsContent value="ts" className="p-6 m-0">
+                        <pre className="text-emerald-400 overflow-x-auto"><code>{codeExamples.ts}</code></pre>
+                      </TabsContent>
+                      <TabsContent value="python" className="p-6 m-0">
+                        <pre className="text-emerald-400 overflow-x-auto"><code>{codeExamples.python}</code></pre>
+                      </TabsContent>
+                    </CardContent>
+                  </Tabs>
+                </Card>
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="mx-auto mt-16 max-w-2xl sm:mt-20 lg:mt-24 lg:max-w-none">
-          <dl className="grid max-w-xl grid-cols-1 gap-x-8 gap-y-16 lg:max-w-none lg:grid-cols-3">
+      </section>
+
+      {/* Domain Grid (Quick look) */}
+      <section className="py-24 border-t border-white/5">
+        <div className="container mx-auto px-4">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl font-bold tracking-tighter">Domínios Suportados</h2>
+            <p className="text-muted-foreground">Cobertura completa para sua aplicação.</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
             {[
-              { name: 'Latência < 50ms', description: 'Nossa rede é otimizada para entregar dados em milissegundos, garantindo a melhor experiência para seus usuários.' },
-              { name: 'SEO Nativo', description: 'Arquitetura construída com foco absoluto em ranqueamento e visibilidade nos motores de busca.' },
-              { name: 'Segurança Bancária', description: 'Criptografia de ponta a ponta e conformidade total com LGPD para proteção máxima de dados.' },
-            ].map((feature) => (
-              <div key={feature.name} className="flex flex-col p-8 rounded-2xl bg-white/[0.02] border border-white/5 hover:bg-white/[0.04] transition-all group">
-                <dt className="text-lg font-bold leading-7 text-white group-hover:text-emerald-500 transition-colors">
-                  {feature.name}
-                </dt>
-                <dd className="mt-4 flex flex-auto flex-col text-base leading-7 text-gray-400">
-                  <p className="flex-auto">{feature.description}</p>
-                </dd>
+              { icon: Terminal, name: "Cadastral", desc: "CEP, CPF, CNPJ" },
+              { icon: Zap, name: "Financeiro", desc: "Taxas, Câmbio, PIX" },
+              { icon: ShieldCheck, name: "Jurídico", desc: "Processos, Tribunais" },
+              { icon: ShieldCheck, name: "Fiscal", desc: "NFe, CNDs" },
+              { icon: Activity, name: "Saúde", desc: "CNS, CRM, ANS" },
+              { icon: Globe, name: "Veicular", desc: "FIPE, Placas, Renavam" },
+              { icon: Code2, name: "Insights", desc: "Data Analysis" },
+              { icon: Code2, name: "Operacional", desc: "Health & Ops" },
+            ].map((domain, i) => (
+              <div key={i} className="p-6 rounded-xl border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] transition-colors group cursor-pointer">
+                <domain.icon className="w-6 h-6 text-primary mb-4 group-hover:scale-110 transition-transform" />
+                <h4 className="font-bold text-white mb-1">{domain.name}</h4>
+                <p className="text-xs text-muted-foreground">{domain.desc}</p>
               </div>
             ))}
-          </dl>
+          </div>
+        </div>
+      </section>
+
+      {/* CTA Section */}
+      <section className="py-24 border-t border-white/5">
+        <div className="container mx-auto px-4">
+          <div className="max-w-3xl mx-auto p-12 rounded-3xl bg-gradient-to-b from-primary/10 to-transparent border border-primary/20 text-center">
+            <h2 className="text-4xl font-bold tracking-tighter mb-6">Pronto para acelerar?</h2>
+            <p className="text-muted-foreground mb-10 text-lg">Junte-se a centenas de desenvolvedores que já utilizam o Cerne para escalar suas operações no Brasil.</p>
+            <Button size="lg" className="h-14 px-10 text-lg font-bold bg-primary text-primary-foreground">
+              Criar Conta Gratuita
+            </Button>
+          </div>
         </div>
       </section>
     </div>
