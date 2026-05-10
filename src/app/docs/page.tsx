@@ -40,7 +40,21 @@ const domains = [
   { id: "deploy", name: "Self-Host Deploy", icon: Server, color: "text-white" },
 ];
 
-const endpoints = {
+interface Endpoint {
+  title: string;
+  method: string;
+  path: string;
+  strategy: string;
+  cache: string;
+  providers: string[];
+  description: string;
+  params: { name: string; type: string; description: string }[];
+  headers: Record<string, string>;
+  response: any;
+  requires?: { env: string; label: string };
+}
+
+const endpoints: Record<string, Endpoint[]> = {
   cadastral: [
     {
       title: "CEP (Endereçamento)",
@@ -191,8 +205,9 @@ const endpoints = {
       path: "/api/v1/placa/{placa}",
       strategy: "Sequential Fallback",
       cache: "Hard: 365d",
+      requires: { env: "GATEWAY_PLACA_KEPLACA_TOKEN", label: "Fallback Token Opcional" },
       providers: ["WDApi", "Keplaca"],
-      description: "Identificação de veículo por placa. Mascara chassi automaticamente para conformidade LGPD.",
+      description: "Identificação de veículo por placa. Mascara chassi automaticamente para conformidade LGPD. O token Keplaca é usado como redundância de alta disponibilidade.",
       params: [
         { name: "placa", type: "string", description: "Placa Antiga ou Mercosul." }
       ],
@@ -212,8 +227,9 @@ const endpoints = {
       path: "/api/v1/fipe/preco/{codigo}/{ano}",
       strategy: "Sequential Fallback",
       cache: "Hard: 15d",
+      requires: { env: "GATEWAY_FLARESOLVERR_URL", label: "Sidecar Required" },
       providers: ["BrasilAPI", "Parallelum"],
-      description: "Preço médio FIPE para um veículo e ano específico.",
+      description: "Preço médio FIPE para um veículo e ano específico. O provedor primário utiliza scraping via FlareSolverr para garantir dados oficiais.",
       params: [
         { name: "codigo", type: "string", description: "Código FIPE (000000-0)." },
         { name: "ano", type: "string", description: "Ano modelo ou '32000' (Zero KM)." }
@@ -291,8 +307,9 @@ const endpoints = {
       path: "/api/v1/juridico/sancoes/{cnpj}",
       strategy: "Direct (API Key required)",
       cache: "Hard: 7d",
+      requires: { env: "GATEWAY_JURIDICO_SANCOES_CGU_API_KEY", label: "CGU Key Required" },
       providers: ["CGU Transparência"],
-      description: "Consulta ao CEIS (Empresas Inidôneas). Requer chave de API da CGU.",
+      description: "Consulta ao CEIS (Empresas Inidôneas). Requer chave de API da CGU obtida no Portal da Transparência.",
       params: [
         { name: "cnpj", type: "string", description: "CNPJ 14 dígitos." }
       ],
@@ -309,8 +326,9 @@ const endpoints = {
       path: "/api/v1/juridico/cnd/{cnpj}",
       strategy: "Python Sidecar Scraping",
       cache: "None",
+      requires: { env: "GATEWAY_SISAB_SIDECAR_URL", label: "Sidecar Required" },
       providers: ["RFB", "FGTS", "TST"],
-      description: "Emissão de Certidões Negativas em tempo real via sidecar com Selenium.",
+      description: "Emissão de Certidões Negativas em tempo real via sidecar com Selenium. O sidecar deve estar rodando para orquestrar o scraping.",
       params: [
         { name: "cnpj", type: "string", description: "CNPJ titular." },
         { name: "tipo", type: "string", description: "RFB, FGTS ou TST." }
@@ -331,8 +349,9 @@ const endpoints = {
       path: "/api/v1/saude/auditoria/inadimplencia",
       strategy: "Cross-Domain Pipeline",
       cache: "Hard: 15d",
+      requires: { env: "GATEWAY_SISAB_SIDECAR_URL", label: "Sidecar Required" },
       providers: ["e-Gestor", "CNES", "SISAB"],
-      description: "Identifica profissionais que causaram suspensão de repasse financeiro APS.",
+      description: "Identifica profissionais que causaram suspensão de repasse financeiro APS. Depende da automação do SISAB-Sidecar.",
       params: [
         { name: "ibge", type: "string", description: "Município." },
         { name: "cnes", type: "string", description: "Estabelecimento." },
@@ -353,8 +372,9 @@ const endpoints = {
       path: "/api/v1/insights/health-score/{cnpj}",
       strategy: "Parallel Orchestration",
       cache: "Composite",
+      requires: { env: "GATEWAY_SISAB_SIDECAR_URL", label: "Sidecar Required" },
       providers: ["CNPJ", "CNAE", "Heuristics"],
-      description: "Dossiê agregador para onboarding B2B. Orquestra múltiplos domínios internos.",
+      description: "Dossiê agregador para onboarding B2B. Orquestra múltiplos domínios internos incluindo auditoria de saúde.",
       params: [
         { name: "cnpj", type: "string", description: "CNPJ 14 dígitos." }
       ],
@@ -523,15 +543,34 @@ export default function DocsPage() {
                     {/* Entity Sub-header */}
                     <div className="flex items-center gap-4">
                       <div className="h-px flex-1 bg-white/5" />
-                      <h3 className="text-sm font-bold font-mono text-primary uppercase tracking-[0.3em] bg-background px-4">
-                        [ {endpoint.title} ]
-                      </h3>
+                      <div className="flex flex-col items-center gap-2 bg-background px-4">
+                        <h3 className="text-sm font-bold font-mono text-primary uppercase tracking-[0.3em]">
+                          [ {endpoint.title} ]
+                        </h3>
+                        {endpoint.requires && (
+                          <div className="flex items-center gap-1.5 py-1 px-2 rounded-md bg-red-500/10 border border-red-500/20">
+                            <Shield className="w-3 h-3 text-red-500" />
+                            <span className="text-[9px] font-bold text-red-500 uppercase tracking-tighter">Requisição Autenticada</span>
+                          </div>
+                        )}
+                      </div>
                       <div className="h-px flex-1 bg-white/5" />
                     </div>
 
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-10 xl:gap-16 items-start">
                       {/* Info Side */}
                       <div>
+                        {endpoint.requires && (
+                          <div className="mb-6 p-4 rounded-xl bg-red-500/5 border border-red-500/10 flex gap-3 items-start">
+                             <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
+                             <div>
+                               <div className="text-xs font-bold text-red-500 uppercase tracking-widest mb-1">Atenção: Configuração Necessária</div>
+                               <p className="text-xs text-muted-foreground leading-relaxed">
+                                 Para o funcionamento deste endpoint, configure a variável <code className="text-red-400 font-bold">{endpoint.requires.env}</code> no seu ambiente.
+                               </p>
+                             </div>
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-6">
                           <Badge className="bg-primary text-black font-black font-mono px-2 sm:px-3 py-1 text-[10px] sm:text-[11px] rounded-md">
                             {endpoint.method}
@@ -751,6 +790,57 @@ function SelfHostSection() {
               <div className="font-bold mb-2 text-sm sm:text-base text-primary font-mono tracking-tighter">GATEWAY_SISAB_SIDECAR_URL</div>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">URL do container Python/Selenium para automação de certidões e SISAB.</p>
             </div>
+            <div className="p-4 sm:p-6 rounded-2xl bg-white/[0.02] border border-white/5 hover:border-primary/20 transition-colors">
+              <div className="font-bold mb-2 text-sm sm:text-base text-primary font-mono tracking-tighter">GATEWAY_FLARESOLVERR_URL</div>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">URL do FlareSolverr para bypass de Cloudflare em provedores governamentais.</p>
+            </div>
+            <div className="p-4 sm:p-6 rounded-2xl bg-white/[0.02] border border-white/5 hover:border-primary/20 transition-colors">
+              <div className="font-bold mb-2 text-sm sm:text-base text-primary font-mono tracking-tighter">SPRING_DATA_REDIS_HOST</div>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">Endereço do Redis para cache de alta performance e resiliência.</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="space-y-8">
+          <h3 className="text-xl sm:text-2xl font-bold flex items-center gap-3">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary text-xs sm:text-sm font-black">4</div>
+            Configuração de API Keys e Tokens
+          </h3>
+          <p className="text-sm sm:text-base text-muted-foreground mb-6">
+            Alguns provedores exigem autenticação explícita. Configure as chaves abaixo no seu arquivo <code className="text-primary">.env</code> ou no bloco de ambiente do Docker Compose.
+          </p>
+          <div className="border border-white/5 rounded-xl overflow-hidden bg-white/[0.01]">
+            <table className="w-full text-xs sm:text-sm text-left">
+              <thead className="bg-white/5 text-muted-foreground font-medium">
+                <tr>
+                  <th className="px-4 sm:px-6 py-3">Serviço / Provedor</th>
+                  <th className="px-4 sm:px-6 py-3">Variável de Ambiente</th>
+                  <th className="px-4 sm:px-6 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                <tr className="hover:bg-white/[0.02] transition-colors">
+                  <td className="px-4 sm:px-6 py-4 font-bold">CGU / Transparência</td>
+                  <td className="px-4 sm:px-6 py-4 font-mono text-primary">GATEWAY_JURIDICO_SANCOES_CGU_API_KEY</td>
+                  <td className="px-4 sm:px-6 py-4"><Badge className="bg-red-500/10 text-red-500 border-red-500/20">Obrigatório</Badge></td>
+                </tr>
+                <tr className="hover:bg-white/[0.02] transition-colors">
+                  <td className="px-4 sm:px-6 py-4 font-bold">DataJud / CNJ</td>
+                  <td className="px-4 sm:px-6 py-4 font-mono text-primary">GATEWAY_JURIDICO_PROCESSOS_DATAJUD_API_KEY</td>
+                  <td className="px-4 sm:px-6 py-4"><Badge variant="outline" className="text-muted-foreground border-white/10">Opcional</Badge></td>
+                </tr>
+                <tr className="hover:bg-white/[0.02] transition-colors">
+                  <td className="px-4 sm:px-6 py-4 font-bold">Keplaca (Placa Fallback)</td>
+                  <td className="px-4 sm:px-6 py-4 font-mono text-primary">GATEWAY_PLACA_KEPLACA_TOKEN</td>
+                  <td className="px-4 sm:px-6 py-4"><Badge variant="outline" className="text-muted-foreground border-white/10">Opcional</Badge></td>
+                </tr>
+                <tr className="hover:bg-white/[0.02] transition-colors">
+                  <td className="px-4 sm:px-6 py-4 font-bold">FlareSolverr (Sidecar)</td>
+                  <td className="px-4 sm:px-6 py-4 font-mono text-primary">GATEWAY_FLARESOLVERR_URL</td>
+                  <td className="px-4 sm:px-6 py-4"><Badge className="bg-red-500/10 text-red-500 border-red-500/20">Obrigatório</Badge></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </section>
       </div>
