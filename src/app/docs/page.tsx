@@ -436,18 +436,35 @@ export default function DocsPage() {
   const [selectedDomain, setSelectedDomain] = useState("cadastral");
   const [searchQuery, setSearchQuery] = useState("");
 
+  // Auto-scroll to top when domain changes
+  React.useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [selectedDomain]);
+
   const filteredEndpoints = endpoints[selectedDomain as keyof typeof endpoints]?.filter(e => 
     e.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
     e.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
     e.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  // Global search for the sidebar
+  const allEndpoints = Object.entries(endpoints).flatMap(([domainId, list]) => 
+    list.map(e => ({ ...e, domainId }))
+  );
+
+  const sidebarSearchResults = searchQuery 
+    ? allEndpoints.filter(e => 
+        e.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        e.path.toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : [];
+
   return (
     <div className="flex min-h-screen bg-background pt-16">
       <div className="fixed inset-0 bg-noise pointer-events-none opacity-[0.03] z-[120]" />
       
       {/* Sidebar - Desktop Only */}
-      <aside className="w-72 border-r border-white/5 bg-black/20 hidden lg:block fixed h-full z-10">
+      <aside className="w-72 border-r border-white/5 bg-black/20 hidden lg:block fixed h-full z-10 overflow-y-auto no-scrollbar">
         <div className="p-6">
           <div className="relative mb-8">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -460,44 +477,73 @@ export default function DocsPage() {
           </div>
           
           <nav className="space-y-6">
-            <div>
-              <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em] mb-4 px-2">
-                Arquitetura & Deploy
+            {searchQuery ? (
+              <div>
+                <div className="text-[10px] font-bold text-primary uppercase tracking-[0.2em] mb-4 px-2">
+                  Resultados da Busca
+                </div>
+                <div className="space-y-2">
+                  {sidebarSearchResults.length > 0 ? (
+                    sidebarSearchResults.map((e, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => {
+                          setSelectedDomain(e.domainId);
+                          // Clear search if needed, but let's keep it for context as requested
+                        }}
+                        className="w-full text-left p-3 rounded-xl bg-white/[0.02] border border-white/5 hover:border-primary/30 transition-all group"
+                      >
+                        <div className="text-[10px] font-bold text-white mb-1 group-hover:text-primary transition-colors">{e.title}</div>
+                        <div className="text-[9px] font-mono text-muted-foreground truncate">{e.path}</div>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-2 text-xs text-muted-foreground italic">Nenhum endpoint encontrado.</div>
+                  )}
+                </div>
               </div>
-              <button
-                onClick={() => setSelectedDomain("deploy")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all ${
-                  selectedDomain === "deploy" 
-                    ? "bg-primary/10 text-primary font-bold" 
-                    : "text-muted-foreground hover:bg-white/5"
-                }`}
-              >
-                <Server className="w-4 h-4" />
-                Self-Host Guide
-              </button>
-            </div>
-
-            <div>
-              <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em] mb-4 px-2">
-                API Reference
-              </div>
-              <div className="space-y-1">
-                {domains.filter(d => d.id !== "deploy").map((domain) => (
+            ) : (
+              <>
+                <div>
+                  <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em] mb-4 px-2">
+                    Arquitetura & Deploy
+                  </div>
                   <button
-                    key={domain.id}
-                    onClick={() => setSelectedDomain(domain.id)}
+                    onClick={() => setSelectedDomain("deploy")}
                     className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all ${
-                      selectedDomain === domain.id 
+                      selectedDomain === "deploy" 
                         ? "bg-primary/10 text-primary font-bold" 
                         : "text-muted-foreground hover:bg-white/5"
                     }`}
                   >
-                    <domain.icon className={`w-4 h-4 ${domain.color}`} />
-                    {domain.name}
+                    <Server className="w-4 h-4" />
+                    Self-Host Guide
                   </button>
-                ))}
-              </div>
-            </div>
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em] mb-4 px-2">
+                    API Reference
+                  </div>
+                  <div className="space-y-1">
+                    {domains.filter(d => d.id !== "deploy").map((domain) => (
+                      <button
+                        key={domain.id}
+                        onClick={() => setSelectedDomain(domain.id)}
+                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all ${
+                          selectedDomain === domain.id 
+                            ? "bg-primary/10 text-primary font-bold" 
+                            : "text-muted-foreground hover:bg-white/5"
+                        }`}
+                      >
+                        <domain.icon className={`w-4 h-4 ${domain.color}`} />
+                        {domain.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </nav>
         </div>
       </aside>
