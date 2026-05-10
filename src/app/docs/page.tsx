@@ -19,7 +19,8 @@ import {
   Zap,
   RefreshCw,
   AlertTriangle,
-  Info
+  Info,
+  ChevronDown
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { Footer } from "@/components/Footer";
 
 const domains = [
   { id: "cadastral", name: "Cadastral", icon: Database, color: "text-blue-400" },
@@ -780,6 +782,7 @@ export default function DocsPage() {
             </>
           )}
         </div>
+        <Footer />
       </main>
     </div>
   );
