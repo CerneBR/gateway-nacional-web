@@ -15,11 +15,13 @@ import { Button } from "@/components/ui/button";
 export function MobileNav() {
   return (
     <Sheet>
-      <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="md:hidden text-white hover:bg-white/5">
-          <Menu className="w-6 h-6" />
-        </Button>
-      </SheetTrigger>
+      <SheetTrigger
+        render={
+          <Button variant="ghost" size="icon" className="md:hidden text-white hover:bg-white/5">
+            <Menu className="w-6 h-6" />
+          </Button>
+        }
+      />
       <SheetContent side="right" className="bg-[#050505] border-white/5 p-6 w-[300px]">
         <SheetHeader className="mb-8">
           <SheetTitle className="text-white font-bold tracking-tighter text-left">MENU</SheetTitle>
