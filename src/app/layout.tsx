@@ -1,73 +1,43 @@
 import type { Metadata, Viewport } from "next";
-import { Outfit } from "next/font/google";
+import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import Image from "next/image";
 import "./globals.css";
 import StructuredData from "@/components/StructuredData";
+import { Button } from "@/components/ui/button";
 
-const outfit = Outfit({
+const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
-  variable: "--font-outfit",
+  variable: "--font-space-grotesk",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-jetbrains-mono",
   display: "swap",
 });
 
 export const viewport: Viewport = {
-  themeColor: "#0a0a0a",
+  themeColor: "#050505",
   width: "device-width",
   initialScale: 1,
 };
 
 export const metadata: Metadata = {
   title: {
-    default: "Gateway Nacional | Performance Extrema em APIs",
-    template: "%s | Gateway Nacional",
+    default: "Cerne | Gateway Nacional de APIs",
+    template: "%s | Cerne",
   },
-  description: "A infraestrutura de dados definitiva para o Brasil. APIs ultra-rápidas, seguras e confiáveis para desenvolvedores e empresas.",
-  keywords: ["gateway nacional", "api brasil", "performance extrema", "dados governamentais", "infraestrutura tech"],
-  authors: [{ name: "CerneBR" }],
-  creator: "CerneBR",
-  publisher: "CerneBR",
-  formatDetection: {
-    email: false,
-    address: false,
-    telephone: false,
-  },
+  description: "A infraestrutura de dados definitiva para o Brasil. APIs ultra-rápidas com Hedged Requests e Refresh-Ahead Cache.",
   metadataBase: new URL("http://cernebr.dev.br/"),
-  alternates: {
-    canonical: "/",
-  },
   openGraph: {
-    title: "Gateway Nacional | Performance Extrema em APIs",
-    description: "A infraestrutura de dados definitiva para o Brasil. APIs ultra-rápidas, seguras e confiáveis.",
+    title: "Cerne | Gateway Nacional de APIs",
+    description: "Latência Zero. Resiliência Absoluta.",
     url: "http://cernebr.dev.br/",
-    siteName: "Gateway Nacional",
-    images: [
-      {
-        url: "/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Gateway Nacional - Performance Extrema",
-      },
-    ],
+    siteName: "Cerne",
+    images: ["/og-image.png"],
     locale: "pt_BR",
     type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Gateway Nacional | Performance Extrema em APIs",
-    description: "A infraestrutura de dados definitiva para o Brasil.",
-    images: ["/og-image.png"],
-    creator: "@cernebr",
-  },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      "max-video-preview": -1,
-      "max-image-preview": "large",
-      "max-snippet": -1,
-    },
   },
 };
 
@@ -77,34 +47,46 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" className={`${outfit.variable} font-sans scroll-smooth`}>
+    <html lang="pt-BR" className={`${spaceGrotesk.variable} ${jetbrainsMono.variable} font-sans scroll-smooth dark`}>
       <head>
         <StructuredData />
       </head>
-      <body className="bg-[#0a0a0a] text-[#ededed] antialiased min-h-screen flex flex-col selection:bg-emerald-500/30">
-        <header className="sticky top-0 z-50 w-full border-b border-white/5 bg-black/50 backdrop-blur-xl">
+      <body className="bg-background text-foreground antialiased min-h-screen flex flex-col selection:bg-primary/30">
+        <header className="fixed top-0 z-[110] w-full border-b border-white/5 bg-black/50 backdrop-blur-xl">
           <nav className="container mx-auto px-4 h-16 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Image 
                 src="/icon.png" 
-                alt="Logo CerneBR" 
-                width={32} 
-                height={32} 
-                className="rounded-lg"
+                alt="Logo Cerne" 
+                width={28} 
+                height={28} 
+                className="rounded-lg shadow-2xl shadow-primary/20"
               />
               <div className="text-xl font-bold tracking-tighter text-white">
-                GATEWAY<span className="text-emerald-500">NACIONAL</span>
+                CERNE
               </div>
             </div>
-            {/* Navigation links will go here */}
+            <div className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
+              <a href="#" className="hover:text-primary transition-colors">APIs</a>
+              <a href="#" className="hover:text-primary transition-colors">Docs</a>
+              <a href="#" className="hover:text-primary transition-colors">Preços</a>
+              <Button size="sm" className="bg-primary text-primary-foreground font-bold">Dashboard</Button>
+            </div>
           </nav>
         </header>
         <main className="flex-grow">
           {children}
         </main>
-        <footer className="border-t border-white/5 py-12 bg-black">
-          <div className="container mx-auto px-4 text-center text-sm text-gray-500">
-            © {new Date().getFullYear()} CerneBR. Todos os direitos reservados.
+        <footer className="border-t border-white/5 py-12 bg-black/50">
+          <div className="container mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-6">
+            <div className="text-sm text-muted-foreground">
+              © {new Date().getFullYear()} CerneBR. Todos os direitos reservados.
+            </div>
+            <div className="flex gap-6 text-xs text-muted-foreground font-mono">
+              <a href="#" className="hover:text-white transition-colors uppercase tracking-widest">Status: Online</a>
+              <a href="#" className="hover:text-white transition-colors uppercase tracking-widest">Privacy</a>
+              <a href="#" className="hover:text-white transition-colors uppercase tracking-widest">Terms</a>
+            </div>
           </div>
         </footer>
       </body>
