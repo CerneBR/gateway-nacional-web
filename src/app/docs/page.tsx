@@ -100,6 +100,30 @@ const endpoints: Record<string, Endpoint[]> = {
       }
     },
     {
+      title: "ISBN (Dados Bibliográficos)",
+      method: "GET",
+      path: "/v1/isbn/{isbn}",
+      strategy: "Hedged Parallel",
+      cache: "Soft: 90d / Hard: 365d",
+      providers: ["BrasilAPI", "CBL", "Google Books", "Open Library"],
+      description: "Consulta de dados bibliográficos por ISBN-10 ou ISBN-13. Enriquecimento de capas via Open Library e detalhamento local via CBL.",
+      params: [
+        { name: "isbn", type: "string", description: "ISBN-10 ou ISBN-13 (com ou sem hífens)." }
+      ],
+      requires: { env: "GATEWAY_ISBN_CBL_API_KEY", label: "Opcional (CBL Key)" },
+      headers: { "X-Provider": "BrasilAPI", "X-Cache": "HIT" },
+      response: {
+        isbn: "9788532530803",
+        title: "Harry Potter e a Pedra Filosofal",
+        authors: ["J. K. Rowling"],
+        publisher: "Rocco",
+        year: 2017,
+        page_count: 264,
+        cover_url: "https://covers.openlibrary.org/b/isbn/9788532530803-L.jpg",
+        provider: "BrasilAPI"
+      }
+    },
+    {
       title: "CNAE (Classificação Econômica)",
       method: "GET",
       path: "/v1/cadastral/cnae/{codigo}",
@@ -878,6 +902,11 @@ function SelfHostSection() {
                 <tr className="hover:bg-white/[0.02] transition-colors">
                   <td className="px-4 sm:px-6 py-4 font-bold">Keplaca (Placa Fallback)</td>
                   <td className="px-4 sm:px-6 py-4 font-mono text-primary">GATEWAY_PLACA_KEPLACA_TOKEN</td>
+                  <td className="px-4 sm:px-6 py-4"><Badge variant="outline" className="text-muted-foreground border-white/10">Opcional</Badge></td>
+                </tr>
+                <tr className="hover:bg-white/[0.02] transition-colors">
+                  <td className="px-4 sm:px-6 py-4 font-bold">CBL (ISBN)</td>
+                  <td className="px-4 sm:px-6 py-4 font-mono text-primary">GATEWAY_ISBN_CBL_API_KEY</td>
                   <td className="px-4 sm:px-6 py-4"><Badge variant="outline" className="text-muted-foreground border-white/10">Opcional</Badge></td>
                 </tr>
                 <tr className="hover:bg-white/[0.02] transition-colors">
