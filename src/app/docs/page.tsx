@@ -737,19 +737,19 @@ function SelfHostSection() {
             </div>
           </Card>
         </section>
-        <section className="space_y_6">
-          <h3 className="text_xl sm:text_2xl font_bold flex items_center gap_3">
-            <div className="w_7 h_7 sm:w_8 sm:h_8 rounded_lg bg_primary/10 flex items_center justify_center text_primary text_xs sm:text_sm font_black">3</div>
+        <section className="space-y-8">
+          <h3 className="text-xl sm:text-2xl font-bold flex items-center gap-3">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary text-xs sm:text-sm font-black">3</div>
             Environment Variables
           </h3>
-          <div className="grid grid_cols_1 md:grid_cols_2 gap_4">
-            <div className="p_4 sm:p_6 rounded_2xl bg_white/[0.02] border border_white/5">
-              <div className="font_bold mb_2 text_sm sm:text_base text_primary">GATEWAY_JURIDICO_SANCOES_CGU_API_KEY</div>
-              <p className="text_xs sm:text_sm text_muted_foreground">Chave do Portal da Transparência para o módulo de Sanções.</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 sm:p-6 rounded-2xl bg-white/[0.02] border border-white/5 hover:border-primary/20 transition-colors">
+              <div className="font-bold mb-2 text-sm sm:text-base text-primary font-mono tracking-tighter">GATEWAY_JURIDICO_SANCOES_CGU_API_KEY</div>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">Chave do Portal da Transparência para o módulo de Sanções (CEIS/CNEP).</p>
             </div>
-            <div className="p_4 sm:p_6 rounded_2xl bg_white/[0.02] border border_white/5">
-              <div className="font_bold mb_2 text_sm sm:text_base text_primary">GATEWAY_SISAB_SIDECAR_URL</div>
-              <p className="text_xs sm:text_sm text_muted_foreground">URL do container Python/Selenium para emissão de CNDs e SISAB.</p>
+            <div className="p-4 sm:p-6 rounded-2xl bg-white/[0.02] border border-white/5 hover:border-primary/20 transition-colors">
+              <div className="font-bold mb-2 text-sm sm:text-base text-primary font-mono tracking-tighter">GATEWAY_SISAB_SIDECAR_URL</div>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">URL do container Python/Selenium para automação de certidões e SISAB.</p>
             </div>
           </div>
         </section>
