@@ -36,76 +36,82 @@ const domains = [
   { id: "juridico", name: "Jurídico", icon: Scale, color: "text-red-400" },
   { id: "saude", name: "Saúde", icon: Activity, color: "text-pink-400" },
   { id: "operacional", name: "Operacional", icon: Globe, color: "text-cyan-400" },
-  { id: "deploy", name: "Self-Host Deploy", icon: Server, color: "text-yellow-400" },
+  { id: "insights", name: "Insights B2B", icon: Zap, color: "text-yellow-400" },
+  { id: "deploy", name: "Self-Host Deploy", icon: Server, color: "text-white" },
 ];
 
 const endpoints = {
   cadastral: [
     {
+      title: "CEP (Endereçamento)",
       method: "GET",
-      path: "/v1/cadastral/cep/{cep}",
-      strategy: "Hedged Request",
-      cache: "SWR (Soft: 6h / Hard: 24h)",
-      providers: ["BrasilAPI", "ViaCEP", "Correios"],
-      description: "Consulta de endereços completos com corrida de provedores. Se o provedor principal demorar > 150ms, os secundários são acionados simultaneamente.",
+      path: "/v1/cep/{cep}",
+      strategy: "Hedged Request + RAC",
+      cache: "Soft: 7d / Hard: 30d",
+      providers: ["ViaCEP", "BrasilAPI", "AwesomeAPI"],
+      description: "Consulta de endereços completos com corrida de provedores (Hedged). O primeiro a responder vence. Resultados enriquecidos com IBGE via pipeline interno.",
       params: [
-        { name: "cep", type: "string", description: "O CEP a ser consultado (8 dígitos)." }
+        { name: "cep", type: "string", description: "O CEP a ser consultado (8 dígitos numéricos)." }
       ],
-      headers: {
-        "X-Cache": "HIT",
-        "X-Fallback-Used": "false",
-        "ETag": "W/\"01001000-sec\"",
-        "Content-Type": "application/json"
-      },
+      headers: { "X-Cache": "HIT", "X-Hedged": "true" },
       response: {
-        cep: "01001-000",
+        cep: "01001000",
         logradouro: "Praça da Sé",
         bairro: "Sé",
         localidade: "São Paulo",
         uf: "SP",
         ibge: "3550308",
-        ddd: "11",
-        metadata: {
-          latency_ms: 24,
-          source: "BrasilAPI (Hedged)"
-        }
+        ddd: "11"
       }
     },
     {
+      title: "CNPJ (Cadastro de Empresas)",
       method: "GET",
-      path: "/v1/cadastral/cnpj/{cnpj}",
-      strategy: "Refresh-Ahead Cache",
-      cache: "Soft: 12h / Hard: 48h",
-      providers: ["Receita Federal", "MinhaReceita", "CNPJ.ws"],
-      description: "Dados cadastrais completos. Utiliza cache antecipado (Refresh-Ahead) para garantir que consultas frequentes nunca encontrem dados frios.",
+      path: "/v1/cnpj/{cnpj}",
+      strategy: "Hedged Request + RAC",
+      cache: "Soft: 6h / Hard: 24h",
+      providers: ["BrasilAPI", "ReceitaWS", "MinhaReceita"],
+      description: "Dados cadastrais completos de empresas. Utiliza Refresh-Ahead para garantir que consultas recorrentes no dia útil sejam instantâneas.",
       params: [
-        { name: "cnpj", type: "string", description: "CNPJ da empresa." }
+        { name: "cnpj", type: "string", description: "CNPJ (14 dígitos numéricos)." }
       ],
-      headers: {
-        "X-Cache": "REVALIDATED",
-        "X-Fallback-Used": "true",
-        "X-Provider": "MinhaReceita"
-      },
+      headers: { "X-Cache": "REVALIDATED" },
       response: {
-        cnpj: "00.000.000/0001-91",
+        cnpj: "00000000000191",
         razao_social: "BANCO DO BRASIL S.A.",
         data_abertura: "1966-08-01",
         situacao: "ATIVA",
-        capital_social: 90000000000.00,
-        qsa: [
-          { nome: "TARCISIANA PAULA MARTINS", cargo: "Presidente" }
-        ]
+        natureza_juridica: "Sociedade Anônima Aberta",
+        cnae_principal: "6422100"
+      }
+    },
+    {
+      title: "CNAE (Classificação Econômica)",
+      method: "GET",
+      path: "/v1/cadastral/cnae/{codigo}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 30d",
+      providers: ["IBGE", "Local Snapshot"],
+      description: "Descrição oficial CONCLA para subclasses CNAE. Possui snapshot local de ~1.3k registros para garantir resiliência total.",
+      params: [
+        { name: "codigo", type: "string", description: "Código CNAE (7 dígitos)." }
+      ],
+      headers: { "X-Source": "Local" },
+      response: {
+        codigo: "6422100",
+        descricao: "Bancos múltiplos, com carteira comercial"
       }
     }
   ],
   financeiro: [
     {
+      title: "Taxas & Indicadores",
       method: "GET",
       path: "/v1/financeiro/taxas/{sigla}",
-      strategy: "Real-time Relay",
-      cache: "Soft: 1h / Hard: 4h",
-      providers: ["BCB", "B3", "IBGE"],
-      description: "Taxas e indicadores econômicos com precisão oficial.",
+      strategy: "Hedged Request",
+      cache: "Hard: 1h",
+      providers: ["BrasilAPI", "BCB SGS", "HG Brasil"],
+      description: "Indicadores econômicos em tempo real (SELIC, CDI, IPCA, etc).",
       params: [
         { name: "sigla", type: "string", description: "Ex: selic, cdi, ipca." }
       ],
@@ -113,8 +119,294 @@ const endpoints = {
       response: {
         nome: "SELIC",
         valor: 10.75,
-        periodo: "maio/2026",
         fonte: "Banco Central do Brasil"
+      }
+    },
+    {
+      title: "Bancos (Catálogo)",
+      method: "GET",
+      path: "/v1/bancos/{codigo}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 30d",
+      providers: ["BrasilAPI", "Local BACEN Dump"],
+      description: "Catálogo completo de bancos brasileiros (COMPE/ISPB).",
+      params: [
+        { name: "codigo", type: "string", description: "Código COMPE ou 'all' para lista completa." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: {
+        ispb: "00000000",
+        nome: "BANCO DO BRASIL S.A.",
+        codigo: 1,
+        fullName: "Banco do Brasil S.A."
+      }
+    },
+    {
+      title: "Câmbio (Moedas)",
+      method: "GET",
+      path: "/v1/cambio/{pares}",
+      strategy: "Direct + Normalized Cache",
+      cache: "Hard: 30 min",
+      providers: ["AwesomeAPI"],
+      description: "Cotações de moedas. Suporta múltiplos pares separados por vírgula.",
+      params: [
+        { name: "pares", type: "string", description: "Ex: USD-BRL,EUR-BRL." }
+      ],
+      headers: { "X-Cache": "MISS" },
+      response: {
+        USDBRL: {
+          code: "USD",
+          codein: "BRL",
+          name: "Dólar Americano/Real Brasileiro",
+          high: "5.1234",
+          low: "5.0123",
+          bid: "5.0890"
+        }
+      }
+    },
+    {
+      title: "Boletos (Parser)",
+      method: "GET",
+      path: "/api/v1/financeiro/boletos/parse",
+      strategy: "In-Memory Parser",
+      cache: "None",
+      providers: ["Deterministic Algorithm"],
+      description: "Validação de linha digitável FEBRABAN. Identifica banco, valor e vencimento instantaneamente.",
+      params: [
+        { name: "linha", type: "string", description: "Linha digitável ou código de barras." }
+      ],
+      headers: { "Content-Type": "application/json" },
+      response: {
+        banco: "237",
+        valor: 260.35,
+        vencimento: "2024-05-10",
+        tipo: "BANCARIO"
+      }
+    }
+  ],
+  veicular: [
+    {
+      title: "Placa (Identificação)",
+      method: "GET",
+      path: "/api/v1/placa/{placa}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 365d",
+      providers: ["WDApi", "Keplaca"],
+      description: "Identificação de veículo por placa. Mascara chassi automaticamente para conformidade LGPD.",
+      params: [
+        { name: "placa", type: "string", description: "Placa Antiga ou Mercosul." }
+      ],
+      headers: { "X-Privacy": "Masked" },
+      response: {
+        placa: "ABC1D23",
+        marca: "VOLKSWAGEN",
+        modelo: "GOL 1.0 FLEX",
+        anoModelo: 2011,
+        chassi: "***3456",
+        uf: "SP"
+      }
+    },
+    {
+      title: "FIPE (Preço Médio)",
+      method: "GET",
+      path: "/api/v1/fipe/preco/{codigo}/{ano}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 15d",
+      providers: ["BrasilAPI", "Parallelum"],
+      description: "Preço médio FIPE para um veículo e ano específico.",
+      params: [
+        { name: "codigo", type: "string", description: "Código FIPE (000000-0)." },
+        { name: "ano", type: "string", description: "Ano modelo ou '32000' (Zero KM)." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: {
+        valor: "R$ 45.900,00",
+        marca: "Fiat",
+        modelo: "Palio 1.0",
+        combustivel: "Gasolina"
+      }
+    },
+    {
+      title: "Avaliação (Market Score)",
+      method: "GET",
+      path: "/api/v1/avaliacao/placa/{placa}",
+      strategy: "Parallel Scrapers + Composite",
+      cache: "Hard: 24h",
+      providers: ["WDApi", "OLX", "MobiAuto"],
+      description: "Dossiê completo: Placa + FIPE + Preços Reais de Mercado (Scraping paralelo).",
+      params: [
+        { name: "placa", type: "string", description: "Placa do veículo." },
+        { name: "codigoFipe", type: "string", description: "Opcional para score preciso." }
+      ],
+      headers: { "X-Scraper-Status": "Degraded" },
+      response: {
+        dadosVeiculo: { placa: "ABC1234", modelo: "GOL" },
+        fipe: { valor: 25000 },
+        mercado: { media: 24800, score: 98 },
+        alertas: ["Abaixo da FIPE"]
+      }
+    }
+  ],
+  fiscal: [
+    {
+      title: "NCM (Mercosul)",
+      method: "GET",
+      path: "/api/v1/ncm/{codigo}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 30d",
+      providers: ["BrasilAPI", "Siscomex"],
+      description: "Classificação NCM (Mercosul). Suporta busca por código ou descrição.",
+      params: [
+        { name: "codigo", type: "string", description: "8 dígitos." }
+      ],
+      headers: { "X-Source": "Siscomex" },
+      response: {
+        codigo: "84713012",
+        descricao: "Laptops/Notebooks",
+        unidade: "UN"
+      }
+    },
+    {
+      title: "CFOP (Operações)",
+      method: "GET",
+      path: "/api/v1/cfop/{codigo}",
+      strategy: "In-Memory Repository",
+      cache: "None",
+      providers: ["Convênio SINIEF"],
+      description: "Código Fiscal de Operações e Prestações.",
+      params: [
+        { name: "codigo", type: "string", description: "4 dígitos." }
+      ],
+      headers: { "X-Latency": "<1ms" },
+      response: {
+        codigo: "5102",
+        descricao: "Venda de mercadoria adquirida ou recebida de terceiros"
+      }
+    }
+  ],
+  juridico: [
+    {
+      title: "Sanções (CEIS/CGU)",
+      method: "GET",
+      path: "/api/v1/juridico/sancoes/{cnpj}",
+      strategy: "Direct (API Key required)",
+      cache: "Hard: 7d",
+      providers: ["CGU Transparência"],
+      description: "Consulta ao CEIS (Empresas Inidôneas). Requer chave de API da CGU.",
+      params: [
+        { name: "cnpj", type: "string", description: "CNPJ 14 dígitos." }
+      ],
+      headers: { "X-Auth": "CGU-Key" },
+      response: [{
+        orgaoSancionador: "MINISTERIO DA SAUDE",
+        tipoSancao: "Inidoneidade",
+        dataPublicacao: "2024-01-10"
+      }]
+    },
+    {
+      title: "CND (Certidões)",
+      method: "GET",
+      path: "/api/v1/juridico/cnd/{cnpj}",
+      strategy: "Python Sidecar Scraping",
+      cache: "None",
+      providers: ["RFB", "FGTS", "TST"],
+      description: "Emissão de Certidões Negativas em tempo real via sidecar com Selenium.",
+      params: [
+        { name: "cnpj", type: "string", description: "CNPJ titular." },
+        { name: "tipo", type: "string", description: "RFB, FGTS ou TST." }
+      ],
+      headers: { "X-Sidecar-Latency": "12s" },
+      response: {
+        tipo: "RFB",
+        situacao: "NEGATIVA",
+        codigoControle: "ABC1.2345.XYZ",
+        emissao: "2024-05-10T14:00:00Z"
+      }
+    }
+  ],
+  saude: [
+    {
+      title: "Auditoria APS",
+      method: "GET",
+      path: "/api/v1/saude/auditoria/inadimplencia",
+      strategy: "Cross-Domain Pipeline",
+      cache: "Hard: 15d",
+      providers: ["e-Gestor", "CNES", "SISAB"],
+      description: "Identifica profissionais que causaram suspensão de repasse financeiro APS.",
+      params: [
+        { name: "ibge", type: "string", description: "Município." },
+        { name: "cnes", type: "string", description: "Estabelecimento." },
+        { name: "competencia", type: "string", description: "yyyy-MM." }
+      ],
+      headers: { "X-Audit-Score": "100" },
+      response: [{
+        ine: "000123456",
+        nomeEquipe: "ESF CENTRO",
+        profissionaisInadimplentes: ["JOAO DA SILVA - MEDICO"]
+      }]
+    }
+  ],
+  insights: [
+    {
+      title: "Health Score B2B",
+      method: "GET",
+      path: "/api/v1/insights/health-score/{cnpj}",
+      strategy: "Parallel Orchestration",
+      cache: "Composite",
+      providers: ["CNPJ", "CNAE", "Heuristics"],
+      description: "Dossiê agregador para onboarding B2B. Orquestra múltiplos domínios internos.",
+      params: [
+        { name: "cnpj", type: "string", description: "CNPJ 14 dígitos." }
+      ],
+      headers: { "X-Insight-Engine": "V1" },
+      response: {
+        cnpj: "00000000000191",
+        ramoAtividade: "Saúde",
+        scoreSaude: "ALTO",
+        recomendacao: "Liberar módulo financeiro APS"
+      }
+    }
+  ],
+  operacional: [
+    {
+      title: "Feriados (Nac/Est)",
+      method: "GET",
+      path: "/api/v1/calendario/feriados/{ano}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 365d",
+      providers: ["BrasilAPI", "Nager.Date", "In-Memory Meeus"],
+      description: "Lista de feriados nacionais e estaduais brasileiros (incluindo datas móveis).",
+      params: [
+        { name: "ano", type: "string", description: "Ano 4 dígitos." },
+        { name: "siglaUf", type: "string", description: "Sigla da UF (opcional)." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: [{
+        date: "2025-12-25",
+        name: "Natal",
+        type: "National"
+      }]
+    },
+    {
+      title: "Rastreio (Correios)",
+      method: "GET",
+      path: "/api/v1/rastreio/{codigo}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 1h",
+      providers: ["Link&Track", "BrasilAPI", "Correios"],
+      description: "Rastreamento unificado de encomendas Correios com histórico completo.",
+      params: [
+        { name: "codigo", type: "string", description: "Ex: LB123456789BR." }
+      ],
+      headers: { "X-Cache": "MISS" },
+      response: {
+        codigo: "LB123456789BR",
+        eventos: [{
+          data: "2024-05-10T10:00:00",
+          local: "CTE SAO PAULO",
+          status: "Objeto postado"
+        }],
+        isEntregue: false
       }
     }
   ]
@@ -122,6 +414,13 @@ const endpoints = {
 
 export default function DocsPage() {
   const [selectedDomain, setSelectedDomain] = useState("cadastral");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const filteredEndpoints = endpoints[selectedDomain as keyof typeof endpoints]?.filter(e => 
+    e.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    e.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    e.title.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
     <div className="flex min-h-screen bg-background pt-16">
@@ -134,6 +433,8 @@ export default function DocsPage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input 
               placeholder="Pesquisar manual..." 
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 bg-white/5 border-white/10 text-xs h-9 focus:ring-primary/20"
             />
           </div>
@@ -217,109 +518,120 @@ export default function DocsPage() {
               </header>
 
               <div className="space-y-24 sm:space-y-32">
-                {endpoints[selectedDomain as keyof typeof endpoints]?.map((endpoint, i) => (
-                  <div key={i} className="grid grid-cols-1 xl:grid-cols-2 gap-10 xl:gap-16 items-start">
-                    {/* Info Side */}
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-6">
-                        <Badge className="bg-primary text-black font-black font-mono px-2 sm:px-3 py-1 text-[10px] sm:text-[11px] rounded-md">
-                          {endpoint.method}
-                        </Badge>
-                        <code className="text-xs sm:text-sm font-mono font-bold text-white/90 bg-white/5 px-2 sm:px-3 py-1 rounded-md border border-white/10 break-all">
-                          {endpoint.path}
-                        </code>
-                      </div>
-
-                      <h2 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6 tracking-tight">Visão Geral</h2>
-                      <p className="text-sm sm:text-lg text-muted-foreground mb-8 leading-relaxed">
-                        {endpoint.description}
-                      </p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-10 sm:mb-12">
-                        <div className="p-4 sm:p-5 rounded-xl bg-white/[0.02] border border-white/5">
-                          <div className="text-[10px] font-bold text-primary uppercase tracking-widest mb-3 flex items-center gap-2">
-                            <Zap className="w-3 h-3" /> Estratégia
-                          </div>
-                          <div className="text-sm sm:text-base text-white font-bold">{endpoint.strategy}</div>
-                          <div className="text-[10px] sm:text-xs text-muted-foreground mt-1">{endpoint.cache}</div>
-                        </div>
-                        <div className="p-4 sm:p-5 rounded-xl bg-white/[0.02] border border-white/5">
-                          <div className="text-[10px] font-bold text-primary uppercase tracking-widest mb-3 flex items-center gap-2">
-                            <RefreshCw className="w-3 h-3" /> Provedores
-                          </div>
-                          <div className="flex flex-wrap gap-2 mt-2">
-                            {endpoint.providers.map(p => (
-                              <Badge key={p} variant="secondary" className="bg-white/5 text-[8px] sm:text-[9px] hover:bg-white/10 border-white/5">
-                                {p}
-                              </Badge>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-6 overflow-x-auto">
-                        <div className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Parâmetros</div>
-                        <div className="border border-white/5 rounded-xl min-w-[500px] xl:min-w-0">
-                          <table className="w-full text-xs sm:text-sm text-left">
-                            <thead className="bg-white/5 text-muted-foreground font-medium">
-                              <tr>
-                                <th className="px-4 sm:px-6 py-3">Nome</th>
-                                <th className="px-4 sm:px-6 py-3">Tipo</th>
-                                <th className="px-4 sm:px-6 py-3">Descrição</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-white/5">
-                              {endpoint.params.map((param, pi) => (
-                                <tr key={pi} className="hover:bg-white/[0.01] transition-colors">
-                                  <td className="px-4 sm:px-6 py-4 font-mono font-bold text-primary">{param.name}</td>
-                                  <td className="px-4 sm:px-6 py-4 font-mono text-[10px] sm:text-[11px] text-muted-foreground">{param.type}</td>
-                                  <td className="px-4 sm:px-6 py-4 text-gray-400 leading-relaxed">{param.description}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
+                {filteredEndpoints?.map((endpoint, i) => (
+                  <div key={i} className="space-y-8">
+                    {/* Entity Sub-header */}
+                    <div className="flex items-center gap-4">
+                      <div className="h-px flex-1 bg-white/5" />
+                      <h3 className="text-sm font-bold font-mono text-primary uppercase tracking-[0.3em] bg-background px-4">
+                        [ {endpoint.title} ]
+                      </h3>
+                      <div className="h-px flex-1 bg-white/5" />
                     </div>
 
-                    {/* Console Side */}
-                    <div className="xl:sticky xl:top-28 space-y-6">
-                      <Card className="bg-[#080808] border-white/10 overflow-hidden shadow-2xl">
-                        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-white/5 bg-white/5 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[9px] sm:text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Request Inspector</span>
-                          </div>
-                          <Button size="icon" variant="ghost" className="h-7 w-7 sm:h-8 sm:w-8 text-muted-foreground hover:text-primary transition-colors">
-                            <Copy className="w-3 h-3 sm:w-4 sm:h-4" />
-                          </Button>
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-10 xl:gap-16 items-start">
+                      {/* Info Side */}
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-6">
+                          <Badge className="bg-primary text-black font-black font-mono px-2 sm:px-3 py-1 text-[10px] sm:text-[11px] rounded-md">
+                            {endpoint.method}
+                          </Badge>
+                          <code className="text-xs sm:text-sm font-mono font-bold text-white/90 bg-white/5 px-2 sm:px-3 py-1 rounded-md border border-white/10 break-all">
+                            {endpoint.path}
+                          </code>
                         </div>
-                        
-                        <Tabs defaultValue="response">
-                          <div className="px-4 sm:px-6 py-2 border-b border-white/5 bg-white/[0.02]">
-                            <TabsList className="bg-transparent h-auto p-0 gap-4 sm:gap-6">
-                              <TabsTrigger value="response" className="text-[9px] sm:text-[10px] font-bold p-0 pb-2 bg-transparent border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary rounded-none uppercase tracking-widest">Response</TabsTrigger>
-                              <TabsTrigger value="headers" className="text-[9px] sm:text-[10px] font-bold p-0 pb-2 bg-transparent border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary rounded-none uppercase tracking-widest">Headers</TabsTrigger>
-                            </TabsList>
+
+                        <h2 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6 tracking-tight">Visão Geral</h2>
+                        <p className="text-sm sm:text-lg text-muted-foreground mb-8 leading-relaxed">
+                          {endpoint.description}
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-10 sm:mb-12">
+                          <div className="p-4 sm:p-5 rounded-xl bg-white/[0.02] border border-white/5">
+                            <div className="text-[10px] font-bold text-primary uppercase tracking-widest mb-3 flex items-center gap-2">
+                              <Zap className="w-3 h-3" /> Estratégia
+                            </div>
+                            <div className="text-sm sm:text-base text-white font-bold">{endpoint.strategy}</div>
+                            <div className="text-[10px] sm:text-xs text-muted-foreground mt-1">{endpoint.cache}</div>
                           </div>
-                          
-                          <TabsContent value="response" className="p-4 sm:p-6 m-0 bg-black/40 overflow-x-auto">
-                            <pre className="text-xs sm:text-sm font-mono leading-relaxed text-emerald-400">
-                              <code>{JSON.stringify(endpoint.response, null, 2)}</code>
-                            </pre>
-                          </TabsContent>
-                          
-                          <TabsContent value="headers" className="p-4 sm:p-6 m-0 bg-black/40">
-                            <div className="space-y-2 font-mono text-[10px] sm:text-xs">
-                              {Object.entries(endpoint.headers).map(([key, value]) => (
-                                <div key={key} className="flex gap-2">
-                                  <span className="text-muted-foreground min-w-[100px]">{key}:</span>
-                                  <span className="text-primary font-bold break-all">{value}</span>
-                                </div>
+                          <div className="p-4 sm:p-5 rounded-xl bg-white/[0.02] border border-white/5">
+                            <div className="text-[10px] font-bold text-primary uppercase tracking-widest mb-3 flex items-center gap-2">
+                              <RefreshCw className="w-3 h-3" /> Provedores
+                            </div>
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {endpoint.providers.map(p => (
+                                <Badge key={p} variant="secondary" className="bg-white/5 text-[8px] sm:text-[9px] hover:bg-white/10 border-white/5">
+                                  {p}
+                                </Badge>
                               ))}
                             </div>
-                          </TabsContent>
-                        </Tabs>
-                      </Card>
+                          </div>
+                        </div>
+
+                        <div className="space-y-6 overflow-x-auto">
+                          <div className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Parâmetros</div>
+                          <div className="border border-white/5 rounded-xl min-w-[500px] xl:min-w-0">
+                            <table className="w-full text-xs sm:text-sm text-left">
+                              <thead className="bg-white/5 text-muted-foreground font-medium">
+                                <tr>
+                                  <th className="px-4 sm:px-6 py-3">Nome</th>
+                                  <th className="px-4 sm:px-6 py-3">Tipo</th>
+                                  <th className="px-4 sm:px-6 py-3">Descrição</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-white/5">
+                                {endpoint.params.map((param, pi) => (
+                                  <tr key={pi} className="hover:bg-white/[0.01] transition-colors">
+                                    <td className="px-4 sm:px-6 py-4 font-mono font-bold text-primary">{param.name}</td>
+                                    <td className="px-4 sm:px-6 py-4 font-mono text-[10px] sm:text-[11px] text-muted-foreground">{param.type}</td>
+                                    <td className="px-4 sm:px-6 py-4 text-gray-400 leading-relaxed">{param.description}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Console Side */}
+                      <div className="xl:sticky xl:top-28 space-y-6">
+                        <Card className="bg-[#080808] border-white/10 overflow-hidden shadow-2xl">
+                          <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-white/5 bg-white/5 flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[9px] sm:text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Request Inspector</span>
+                            </div>
+                            <Button size="icon" variant="ghost" className="h-7 w-7 sm:h-8 sm:w-8 text-muted-foreground hover:text-primary transition-colors">
+                              <Copy className="w-3 h-3 sm:w-4 sm:h-4" />
+                            </Button>
+                          </div>
+                          
+                          <Tabs defaultValue="response">
+                            <div className="px-4 sm:px-6 py-2 border-b border-white/5 bg-white/[0.02]">
+                              <TabsList className="bg-transparent h-auto p-0 gap-4 sm:gap-6">
+                                <TabsTrigger value="response" className="text-[9px] sm:text-[10px] font-bold p-0 pb-2 bg-transparent border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary rounded-none uppercase tracking-widest">Response</TabsTrigger>
+                                <TabsTrigger value="headers" className="text-[9px] sm:text-[10px] font-bold p-0 pb-2 bg-transparent border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary rounded-none uppercase tracking-widest">Headers</TabsTrigger>
+                              </TabsList>
+                            </div>
+                            
+                            <TabsContent value="response" className="p-4 sm:p-6 m-0 bg-black/40 overflow-x-auto">
+                              <pre className="text-xs sm:text-sm font-mono leading-relaxed text-emerald-400">
+                                <code>{JSON.stringify(endpoint.response, null, 2)}</code>
+                              </pre>
+                            </TabsContent>
+                            
+                            <TabsContent value="headers" className="p-4 sm:p-6 m-0 bg-black/40">
+                              <div className="space-y-2 font-mono text-[10px] sm:text-xs">
+                                {Object.entries(endpoint.headers).map(([key, value]) => (
+                                  <div key={key} className="flex gap-2">
+                                    <span className="text-muted-foreground min-w-[100px]">{key}:</span>
+                                    <span className="text-primary font-bold break-all">{value}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </TabsContent>
+                          </Tabs>
+                        </Card>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -424,6 +736,22 @@ function SelfHostSection() {
               </pre>
             </div>
           </Card>
+        </section>
+        <section className="space_y_6">
+          <h3 className="text_xl sm:text_2xl font_bold flex items_center gap_3">
+            <div className="w_7 h_7 sm:w_8 sm:h_8 rounded_lg bg_primary/10 flex items_center justify_center text_primary text_xs sm:text_sm font_black">3</div>
+            Environment Variables
+          </h3>
+          <div className="grid grid_cols_1 md:grid_cols_2 gap_4">
+            <div className="p_4 sm:p_6 rounded_2xl bg_white/[0.02] border border_white/5">
+              <div className="font_bold mb_2 text_sm sm:text_base text_primary">GATEWAY_JURIDICO_SANCOES_CGU_API_KEY</div>
+              <p className="text_xs sm:text_sm text_muted_foreground">Chave do Portal da Transparência para o módulo de Sanções.</p>
+            </div>
+            <div className="p_4 sm:p_6 rounded_2xl bg_white/[0.02] border border_white/5">
+              <div className="font_bold mb_2 text_sm sm:text_base text_primary">GATEWAY_SISAB_SIDECAR_URL</div>
+              <p className="text_xs sm:text_sm text_muted_foreground">URL do container Python/Selenium para emissão de CNDs e SISAB.</p>
+            </div>
+          </div>
         </section>
       </div>
     </div>
