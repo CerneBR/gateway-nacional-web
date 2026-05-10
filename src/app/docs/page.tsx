@@ -144,6 +144,69 @@ const endpoints: Record<string, Endpoint[]> = {
         codigo: "6422100",
         descricao: "Bancos múltiplos, com carteira comercial"
       }
+    },
+    {
+      title: "IBGE - UFs (Estados)",
+      method: "GET",
+      path: "/v1/cadastral/ibge/uf",
+      strategy: "RAC + Memory Map",
+      cache: "Soft: 30d / Hard: 365d",
+      providers: ["IBGE (Localidades)"],
+      description: "Lista todas as 27 Unidades Federativas do Brasil. Inclui capitais via mapa estático interno para suprir lacuna do payload oficial do IBGE.",
+      params: [],
+      headers: { "X-Cache": "HIT" },
+      response: [
+        {
+          id: 35,
+          sigla: "SP",
+          nome: "São Paulo",
+          regiao_sigla: "SE",
+          regiao_nome: "Sudeste",
+          capital: "São Paulo"
+        }
+      ]
+    },
+    {
+      title: "IBGE - Detalhe UF",
+      method: "GET",
+      path: "/v1/cadastral/ibge/uf/{codeOrSigla}",
+      strategy: "Hedged (UF + População)",
+      cache: "Soft: 30d / Hard: 365d",
+      providers: ["IBGE (Localidades)", "IBGE (SIDRA/População)"],
+      description: "Detalhes de uma UF específica enriquecidos com a estimativa populacional mais recente. O dado populacional é best-effort (fallback nulo se indisponível).",
+      params: [
+        { name: "codeOrSigla", type: "string", description: "Sigla (ex: SP) ou código IBGE (ex: 35)." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: {
+        id: 35,
+        sigla: "SP",
+        nome: "São Paulo",
+        regiao_sigla: "SE",
+        regiao_nome: "Sudeste",
+        capital: "São Paulo",
+        populacao_estimada: 44411238,
+        periodo: "2025"
+      }
+    },
+    {
+      title: "IBGE - Municípios",
+      method: "GET",
+      path: "/v1/cadastral/ibge/uf/{sigla}/municipios",
+      strategy: "Hedged Parallel",
+      cache: "Soft: 30d / Hard: 365d",
+      providers: ["IBGE (Gov)", "DadosAbertosBR"],
+      description: "Lista de municípios de uma UF com hedge entre dois provedores. Nomes normalizados em UPPERCASE e ordenação estável por código IBGE.",
+      params: [
+        { name: "sigla", type: "string", description: "Sigla da UF (2 letras)." }
+      ],
+      headers: { "X-Cache": "REVALIDATED", "X-Hedged-Winner": "IbgeGov" },
+      response: [
+        {
+          nome: "SÃO PAULO",
+          codigo_ibge: "3550308"
+        }
+      ]
     }
   ],
   financeiro: [
@@ -251,6 +314,99 @@ const endpoints: Record<string, Endpoint[]> = {
         valor: 260.35,
         vencimento: "2024-05-10",
         tipo: "BANCARIO"
+      }
+    },
+    {
+      title: "CVM - Corretoras (Listagem)",
+      method: "GET",
+      path: "/v1/financeiro/cvm/corretoras",
+      strategy: "In-Memory Snapshot",
+      cache: "Soft: 7d / Hard: 30d",
+      providers: ["CVM (Dump Intermediários)"],
+      description: "Lista todas as corretoras autorizadas pela CVM. Utiliza snapshot mensal mantido em memória para performance extrema.",
+      params: [],
+      headers: { "X-Cache": "HIT", "X-Snapshot-Date": "2026-05-01" },
+      response: [
+        {
+          cnpj: "76621457000185",
+          nome_social: "XP INVESTIMENTOS CCTVM S.A.",
+          nome_comercial: "XP INVESTIMENTOS",
+          status: "EM FUNCIONAMENTO NORMAL",
+          email: "exemplo@xp.com.br",
+          telefone: "1199999999",
+          cep: "04583110",
+          uf: "SP",
+          municipio: "SAO PAULO",
+          codigo_cvm: "00308"
+        }
+      ]
+    },
+    {
+      title: "CVM - Corretoras (Lookup)",
+      method: "GET",
+      path: "/v1/financeiro/cvm/corretoras/{cnpj}",
+      strategy: "O(1) Memory Lookup",
+      cache: "Soft: 7d / Hard: 30d",
+      providers: ["CVM (Dump Intermediários)"],
+      description: "Busca detalhada de uma corretora por CNPJ. Resposta instantânea via lookup em mapa pré-carregado.",
+      params: [
+        { name: "cnpj", type: "string", description: "CNPJ da corretora (com ou sem máscara)." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: {
+        cnpj: "76621457000185",
+        nome_social: "XP INVESTIMENTOS CCTVM S.A.",
+        nome_comercial: "XP INVESTIMENTOS",
+        status: "EM FUNCIONAMENTO NORMAL",
+        codigo_cvm: "00308"
+      }
+    },
+    {
+      title: "CVM - Fundos (Paginado)",
+      method: "GET",
+      path: "/v1/financeiro/cvm/fundos",
+      strategy: "In-Memory Pagination",
+      cache: "Soft: 7d / Hard: 30d",
+      providers: ["CVM (Dump FI)"],
+      description: "Listagem paginada de todos os fundos registrados na CVM (~30k registros). Parser robusto contra reordenação de colunas.",
+      params: [
+        { name: "page", type: "number", description: "Página (1-based)." },
+        { name: "size", type: "number", description: "Tamanho (máx 200)." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: {
+        totalRecords: 29850,
+        page: 1,
+        size: 10,
+        data: [
+          {
+            cnpj: "00000000000000",
+            denominacao_social: "FUNDO DE INVESTIMENTO EXEMPLO",
+            tipo_fundo: "FI",
+            situacao: "EM FUNCIONAMENTO NORMAL"
+          }
+        ]
+      }
+    },
+    {
+      title: "CVM - Fundos (Detalhe)",
+      method: "GET",
+      path: "/v1/financeiro/cvm/fundos/{cnpj}",
+      strategy: "O(1) Memory Lookup",
+      cache: "Soft: 7d / Hard: 30d",
+      providers: ["CVM (Dump FI)"],
+      description: "Dossiê completo de um fundo com ~40 campos oficiais da CVM (gestão, custódia, taxas, patrimônio).",
+      params: [
+        { name: "cnpj", type: "string", description: "CNPJ do fundo." }
+      ],
+      headers: { "X-Cache": "HIT" },
+      response: {
+        cnpj: "00000000000000",
+        denominacao_social: "FUNDO DE INVESTIMENTO EXEMPLO",
+        tipo_fundo: "FI",
+        classe: "Fundo de Ações",
+        patrimonio_liquido: "150000000.00",
+        administrador: "BANCO EXEMPLO S.A."
       }
     }
   ],
