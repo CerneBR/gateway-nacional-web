@@ -27,6 +27,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 
 const domains = [
   { id: "cadastral", name: "Cadastral", icon: Database, color: "text-blue-400" },
@@ -51,7 +52,7 @@ interface Endpoint {
   params: { name: string; type: string; description: string }[];
   headers: Record<string, string>;
   response: any;
-  requires?: { env: string; label: string };
+  requires?: { env: string; label: string; isOptional?: boolean };
 }
 
 const endpoints: Record<string, Endpoint[]> = {
@@ -110,7 +111,7 @@ const endpoints: Record<string, Endpoint[]> = {
       params: [
         { name: "isbn", type: "string", description: "ISBN-10 ou ISBN-13 (com ou sem hífens)." }
       ],
-      requires: { env: "GATEWAY_ISBN_CBL_API_KEY", label: "Opcional (CBL Key)" },
+      requires: { env: "GATEWAY_ISBN_CBL_API_KEY", label: "CBL Key", isOptional: true },
       headers: { "X-Provider": "BrasilAPI", "X-Cache": "HIT" },
       response: {
         isbn: "9788532530803",
@@ -618,9 +619,19 @@ export default function DocsPage() {
                           [ {endpoint.title} ]
                         </h3>
                         {endpoint.requires && (
-                          <div className="flex items-center gap-1.5 py-1 px-2 rounded-md bg-red-500/10 border border-red-500/20">
-                            <Shield className="w-3 h-3 text-red-500" />
-                            <span className="text-[9px] font-bold text-red-500 uppercase tracking-tighter">Requisição Autenticada</span>
+                          <div className={cn(
+                            "flex items-center gap-1.5 py-1 px-2 rounded-md",
+                            endpoint.requires.isOptional 
+                              ? "bg-blue-500/10 border border-blue-500/20" 
+                              : "bg-red-500/10 border border-red-500/20"
+                          )}>
+                            <Shield className={cn("w-3 h-3", endpoint.requires.isOptional ? "text-blue-400" : "text-red-500")} />
+                            <span className={cn(
+                              "text-[9px] font-bold uppercase tracking-tighter",
+                              endpoint.requires.isOptional ? "text-blue-400" : "text-red-500"
+                            )}>
+                              {endpoint.requires.isOptional ? "Configuração Opcional" : "Requisição Autenticada"}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -631,12 +642,31 @@ export default function DocsPage() {
                       {/* Info Side */}
                       <div>
                         {endpoint.requires && (
-                          <div className="mb-6 p-4 rounded-xl bg-red-500/5 border border-red-500/10 flex gap-3 items-start">
-                             <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
+                          <div className={cn(
+                            "mb-6 p-4 rounded-xl border flex gap-3 items-start",
+                            endpoint.requires.isOptional
+                              ? "bg-blue-500/5 border-blue-500/10"
+                              : "bg-red-500/5 border-red-500/10"
+                          )}>
+                             {endpoint.requires.isOptional ? (
+                               <Info className="w-5 h-5 text-blue-400 shrink-0" />
+                             ) : (
+                               <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
+                             )}
                              <div>
-                               <div className="text-xs font-bold text-red-500 uppercase tracking-widest mb-1">Atenção: Configuração Necessária</div>
+                               <div className={cn(
+                                 "text-xs font-bold uppercase tracking-widest mb-1",
+                                 endpoint.requires.isOptional ? "text-blue-400" : "text-red-500"
+                               )}>
+                                 {endpoint.requires.isOptional ? "Dica: Melhore a Resiliência" : "Atenção: Configuração Necessária"}
+                               </div>
                                <p className="text-xs text-muted-foreground leading-relaxed">
-                                 Para o funcionamento deste endpoint, configure a variável <code className="text-red-400 font-bold">{endpoint.requires.env}</code> no seu ambiente.
+                                 {endpoint.requires.isOptional 
+                                   ? `Para garantir o fallback direto na CBL em caso de falha dos outros provedores, configure a variável `
+                                   : `Para o funcionamento deste endpoint, configure a variável `}
+                                 <code className={cn("font-bold", endpoint.requires.isOptional ? "text-blue-300" : "text-red-400")}>
+                                   {endpoint.requires.env}
+                                 </code> no seu ambiente.
                                </p>
                              </div>
                           </div>
