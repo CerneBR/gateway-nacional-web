@@ -495,14 +495,14 @@ const endpoints: Record<string, Endpoint[]> = {
       }
     },
     {
-      title: "FIPE (Preço Médio)",
+      title: "FIPE - Preço Médio",
       method: "GET",
       path: "/api/v1/fipe/preco/{codigo}/{ano}",
-      strategy: "Sequential Fallback",
+      strategy: "Cascata (FIPE-Oficial → BrasilAPI → Parallelum)",
       cache: "Hard: 15d",
       requires: { env: "GATEWAY_FLARESOLVERR_URL", label: "Sidecar Required" },
-      providers: ["BrasilAPI", "Parallelum"],
-      description: "Preço médio FIPE para um veículo e ano específico. O provedor primário utiliza scraping via FlareSolverr para garantir dados oficiais.",
+      providers: ["FIPE (Oficial)", "BrasilAPI", "Parallelum"],
+      description: "Preço médio FIPE para um veículo e ano específico. Implementa cascata tripla: consulta direta no site oficial via sidecar (FlareSolverr), fallback para BrasilAPI e redundância final na Parallelum.",
       params: [
         { name: "codigo", type: "string", description: "Código FIPE (000000-0)." },
         { name: "ano", type: "string", description: "Ano modelo ou '32000' (Zero KM)." }
@@ -514,6 +514,63 @@ const endpoints: Record<string, Endpoint[]> = {
         modelo: "Palio 1.0",
         combustivel: "Gasolina"
       }
+    },
+    {
+      title: "FIPE - Marcas",
+      method: "GET",
+      path: "/api/v1/fipe/marcas/{tipo}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 15d",
+      providers: ["FIPE (Oficial)", "BrasilAPI"],
+      description: "Lista montadoras por tipo (carros, motos, caminhoes). Permite filtrar por tabelaReferencia para histórico.",
+      params: [
+        { name: "tipo", type: "string", description: "carros, motos ou caminhoes." },
+        { name: "tabelaReferencia", type: "number", description: "Opcional." }
+      ],
+      headers: { "X-Source": "Fipe-Oficial" },
+      response: [
+        {
+          nome: "VW - VolksWagen",
+          valor: "59"
+        }
+      ]
+    },
+    {
+      title: "FIPE - Veículos",
+      method: "GET",
+      path: "/api/v1/fipe/veiculos/{tipo}/{codigoMarca}",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 15d",
+      providers: ["FIPE (Oficial)", "BrasilAPI"],
+      description: "Lista modelos de uma marca específica. O campo {valor} (ID interno) é omitido no fallback BrasilAPI.",
+      params: [
+        { name: "tipo", type: "string", description: "Tipo de veículo." },
+        { name: "codigoMarca", type: "string", description: "ID da marca (ex: 59)." }
+      ],
+      headers: { "X-Source": "Fipe-Oficial" },
+      response: [
+        {
+          modelo: "Gol 1.0 Total Flex 4p",
+          valor: "8888"
+        }
+      ]
+    },
+    {
+      title: "FIPE - Tabelas",
+      method: "GET",
+      path: "/api/v1/fipe/tabelas",
+      strategy: "Sequential Fallback",
+      cache: "Hard: 30d",
+      providers: ["FIPE (Oficial)", "BrasilAPI"],
+      description: "Lista todas as tabelas de referência publicadas pela FIPE (mensal), mais recente primeiro.",
+      params: [],
+      headers: { "X-Cache": "HIT" },
+      response: [
+        {
+          codigo: 333,
+          mes: "maio/2026"
+        }
+      ]
     },
     {
       title: "Avaliação (Market Score)",
