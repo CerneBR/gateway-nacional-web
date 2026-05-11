@@ -10,8 +10,9 @@ import {
   CreditCard, 
   Truck, 
   Activity, 
-  Globe, 
+  Globe,
   Scale,
+  Landmark,
   Copy,
   Terminal,
   BookOpen,
@@ -37,6 +38,7 @@ const domains = [
   { id: "veicular", name: "Veicular", icon: Truck, color: "text-orange-400" },
   { id: "fiscal", name: "Fiscal", icon: FileCode, color: "text-purple-400" },
   { id: "juridico", name: "Jurídico", icon: Scale, color: "text-red-400" },
+  { id: "licitacoes", name: "Licitações / GovTech", icon: Landmark, color: "text-amber-400" },
   { id: "saude", name: "Saúde", icon: Activity, color: "text-pink-400" },
   { id: "operacional", name: "Operacional", icon: Globe, color: "text-cyan-400" },
   { id: "insights", name: "Insights B2B", icon: Zap, color: "text-yellow-400" },
@@ -62,25 +64,34 @@ interface Endpoint {
 const endpoints: Record<string, Endpoint[]> = {
   cadastral: [
     {
-      title: "CEP (Endereçamento)",
+      title: "CEP (Endereçamento + Geocodificação)",
       method: "GET",
-      path: "/v1/cep/{cep}",
-      strategy: "Hedged Request + RAC",
-      cache: "Soft: 7d / Hard: 30d",
-      providers: ["ViaCEP", "BrasilAPI", "AwesomeAPI"],
-      description: "Consulta de endereços completos com corrida de provedores (Hedged). O primeiro a responder vence. Resultados enriquecidos com IBGE via pipeline interno.",
-      params: [
-        { name: "cep", type: "string", description: "O CEP a ser consultado (8 dígitos numéricos)." }
+      path: "/api/v1/cep/{cep}",
+      strategy: "Hedged Request + RAC + Geo Backfill em Cascata",
+      cache: "Soft: 7d / Hard: 30d (resposta enriquecida)",
+      providers: ["ViaCEP", "BrasilAPI v1", "AwesomeAPI (com lat/lng)", "BrasilAPI v2 (geo)", "OpenStreetMap-Nominatim"],
+      badges: [
+        { label: "Geocodificação Embutida", tone: "info" }
       ],
-      headers: { "X-Cache": "HIT", "X-Hedged": "true" },
+      description: "Consulta de endereços completos com corrida de provedores e geocodificação opcional integrada — sem necessidade de chamar Google Maps Geocoding na sequência. O endpoint permanece sob /api/v1/cep/{cep} (contrato preservado); o campo location é uma adição backward-compatible, nullable. Engine de Resiliência em DUAS camadas: (1) TIER 1 — endereço base via hedge paralelo entre ViaCEP, BrasilAPI v1 e AwesomeAPI; o primeiro a responder vence, os perdedores são cancelados. AwesomeAPI já devolve lat/lng nativamente para a maioria dos CEPs urbanos — quando vence o hedge, a geo vem grátis no caminho rápido. (2) TIER 2 — backfill de geocodificação em CASCATA (não hedge — Nominatim público é rate-limited 1 req/s e merece parcimônia): BrasilAPI v2 /api/cep/v2/{cep} primeiro (cache do lado deles, latência estável), Nominatim OSM direto como rede de proteção. A filtragem de coordenada replica a heurística da BrasilAPI: postcode exato 8 dígitos → precisão EXATA; prefixo 5 dígitos → precisão APROXIMADA (escala de bairro); sem match → location segue null. DEGRADAÇÃO GRACIOSA: se ambos providers de geo falharem (CB aberto, rate-limit, timeout), a resposta CEP é entregue SEM location ao invés de 503 — endereço é o core do contrato, geo é enriquecimento. Casos de uso típicos: roteirização (cálculo de frete por distância real, não geodésica), mapas em apps de delivery, geofencing de motoristas, anti-fraude (validar se endereço bate com IP/GPS do cliente em onboarding KYC). Resposta enriquecida (endereço + IBGE + geo) entra no cache 30d, então hits subsequentes não pagam Nominatim.",
+      params: [
+        { name: "cep", type: "string", description: "CEP de 8 dígitos numéricos (com ou sem hífen — sanitizado automaticamente)." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Hedged-Winner": "AwesomeAPI", "X-Geo-Source": "AwesomeAPI", "ETag": "\"cep-01001000-v2\"" },
       response: {
-        cep: "01001000",
+        cep: "01001-000",
         logradouro: "Praça da Sé",
+        complemento: "lado ímpar",
         bairro: "Sé",
         localidade: "São Paulo",
         uf: "SP",
         ibge: "3550308",
-        ddd: "11"
+        localizacao: {
+          latitude: -23.5505,
+          longitude: -46.6333,
+          precisao: "EXATA",
+          fonte: "OpenStreetMap-Nominatim"
+        }
       }
     },
     {
@@ -289,7 +300,32 @@ const endpoints: Record<string, Endpoint[]> = {
       }
     },
     {
-      title: "Câmbio (Moedas)",
+      title: "Câmbio — Catálogo de Moedas PTAX",
+      method: "GET",
+      path: "/api/v1/financeiro/cambio/moedas",
+      strategy: "Hedged Request (Catálogo dinâmico BCB)",
+      cache: "Hard: 30d (chave 'detail' em ptaxCatalog)",
+      providers: ["BCB OLINDA (Oficial)", "BrasilAPI"],
+      badges: [
+        { label: "Dados Oficiais BCB (Olinda/PTAX)", tone: "official" }
+      ],
+      description: "Lista dinâmica de moedas publicadas pelo Banco Central no endpoint OData /odata/Moedas — a mesma fonte canônica que valida pares antes de cotações. Engine de Resiliência: hedge paralelo entre BCB OLINDA direto e BrasilAPI (proxy do mesmo endpoint); o primeiro a responder vence e o perdedor é cancelado para preservar quota. Cache em Redis com TTL de 30 dias absorve qualquer instabilidade transitória sem desync perceptível (o BCB atualiza o catálogo ~1× por ano). Útil para ERPs e dashboards que precisam montar drop-downs de moedas PTAX-elegíveis antes de chamar /cambio/{pares}.",
+      params: [],
+      headers: { "X-Cache": "HIT", "X-Hedged-Winner": "BCB-OLINDA-Moedas", "ETag": "\"ptax-detail-v1\"" },
+      response: [
+        { simbolo: "USD", nome: "Dólar dos Estados Unidos", tipoMoeda: "A" },
+        { simbolo: "EUR", nome: "Euro", tipoMoeda: "B" },
+        { simbolo: "GBP", nome: "Libra Esterlina", tipoMoeda: "A" },
+        { simbolo: "JPY", nome: "Iene", tipoMoeda: "A" },
+        { simbolo: "CHF", nome: "Franco Suíço", tipoMoeda: "A" },
+        { simbolo: "CAD", nome: "Dólar Canadense", tipoMoeda: "A" },
+        { simbolo: "AUD", nome: "Dólar Australiano", tipoMoeda: "B" },
+        { simbolo: "ARS", nome: "Peso Argentino", tipoMoeda: "A" },
+        { simbolo: "CNY", nome: "Yuan Chinês", tipoMoeda: "A" }
+      ]
+    },
+    {
+      title: "Câmbio (Cotação de Pares)",
       method: "GET",
       path: "/v1/financeiro/cambio/{pares}",
       strategy: "Tiered Hedge — PTAX → AwesomeAPI",
@@ -313,6 +349,31 @@ const endpoints: Record<string, Endpoint[]> = {
           dataHoraAtualizacao: "2026-05-09T13:11:01"
         }
       ]
+    },
+    {
+      title: "Câmbio — PTAX Histórico por Data",
+      method: "GET",
+      path: "/api/v1/financeiro/cambio/{moeda}/{data}",
+      strategy: "Cascata Hierárquica (BrasilAPI → BCB OLINDA)",
+      cache: "Hard: 365d (cambioHistorico — fixings são frozen)",
+      providers: ["BrasilAPI (PTAX)", "BCB OLINDA (PTAX Oficial)"],
+      badges: [
+        { label: "Dados Oficiais PTAX (Banco Central)", tone: "official" }
+      ],
+      description: "Devolve o 'Fechamento PTAX' oficial do BCB para uma moeda em uma data EXATA — sem retry retroativo. Para a cotação atual (D-1 com retrocesso automático), use /api/v1/financeiro/cambio/{pares}. Casos de uso típicos: cálculo de Imposto de Renda em operações em moeda estrangeira, conversão de valores em balanço contábil consolidado, auditoria de contratos com cláusula cambial, reemissão retroativa de NF-e que exige a PTAX da data efetiva da operação. Engine de Resiliência: cascata BrasilAPI → BCB OLINDA (deliberada, NÃO hedge — para distinguir 404 de 503). Três desfechos possíveis: (1) 200 com o boletim quando algum provider resolve; (2) 404 determinístico quando AMBOS confirmam que NÃO houve publicação na data (fim de semana, feriado bancário, data anterior ao início da PTAX para a moeda); (3) 503 quando pelo menos um provider está fora e a confirmação determinística é impossível. Cache hard-TTL 365d porque fixings antigos são, por definição, imutáveis — relatórios mensais/trimestrais batem o Redis e zero o upstream.",
+      params: [
+        { name: "moeda", type: "string", description: "Código ISO 3-4 letras em UPPERCASE (USD, EUR, GBP, JPY etc.). Deve constar em /cambio/moedas." },
+        { name: "data", type: "string", description: "Data ISO yyyy-MM-dd. Deve ser data passada — futuro não é suportado pelo BCB." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Source": "BrasilAPI-PTAX", "ETag": "\"ptax-USD-2024-05-10\"" },
+      response: {
+        moedaOriginal: "USD",
+        moedaDestino: "BRL",
+        valorCompra: 5.1234,
+        valorVenda: 5.1240,
+        variacao: null,
+        dataHoraAtualizacao: "2024-05-10T13:11:01"
+      }
     },
     {
       title: "Boletos (Parser)",
@@ -693,27 +754,120 @@ const endpoints: Record<string, Endpoint[]> = {
         nomeEquipe: "ESF CENTRO",
         profissionaisInadimplentes: ["JOAO DA SILVA - MEDICO"]
       }]
+    },
+    {
+      title: "TUSS — Detalhe por Código (ANS)",
+      method: "GET",
+      path: "/api/v1/saude/tuss/{codigo}",
+      strategy: "Cascata Hierárquica (BrasilAPI → Snapshot Local)",
+      cache: "Hard: 7d (tuss/detail)",
+      providers: ["BrasilAPI", "Snapshot Local (~24k códigos)"],
+      badges: [
+        { label: "Fonte Oficial ANS", tone: "official" }
+      ],
+      description: "Consulta direta de um código TUSS (Terminologia Unificada da Saúde Suplementar) — usado em faturamento, autorização de procedimentos e troca HL7-XML entre operadoras/prestadores. Engine de Resiliência: Tier 1 chama o proxy BrasilAPI (que consolida a fonte ANS internamente). Tier 2 cai para um snapshot in-memory empacotado no JAR (data/tuss_terms.json, ~24k entradas) — acionado automaticamente se o BrasilAPI estiver com Circuit Breaker aberto. Resultado: o endpoint nunca devolve 503 enquanto o snapshot estiver embarcado.",
+      params: [
+        { name: "codigo", type: "string", description: "Código TUSS (6 a 10 dígitos numéricos, sem separadores)." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Source": "BrasilAPI-TUSS", "ETag": "\"tuss-10101012\"" },
+      response: {
+        tuss: "10101012",
+        nome: "Consulta em consultório (no horário normal ou preestabelecido)"
+      }
+    },
+    {
+      title: "TUSS — Autocomplete (Typeahead Hospitalar)",
+      method: "GET",
+      path: "/api/v1/saude/tuss/autocomplete",
+      strategy: "Cascata Hierárquica + Cache-Control de Borda",
+      cache: "Sem Redis (rota sub-ms) — Cache-Control: public, max-age=300, stale-while-revalidate=60",
+      providers: ["BrasilAPI (/api/tuss/v1/autocomplete)", "Snapshot Local (early-exit)"],
+      badges: [
+        { label: "Fonte Oficial ANS", tone: "official" },
+        { label: "Otimizado para Typeahead", tone: "info" }
+      ],
+      description: "Endpoint dedicado para typeahead em UIs de prontuário eletrônico e faturamento hospitalar — o campo 'busque o procedimento' é digitado letra a letra e gera N requests por busca. Diferente de /api/v1/saude/tuss (que devolve a página completa com envelope total/limit/offset), aqui o payload é um ARRAY PLANO [{tuss, nome}, ...] com no máximo 20 entradas, otimizado para sub-50ms ponta-a-ponta no caminho feliz. Engine de Resiliência: Tier 1 — BrasilAPI /api/tuss/v1/autocomplete (com match='prefix' e sort='tuss asc' forçados upstream). Tier 2 — snapshot local in-memory (~24k entradas) com predicado idêntico replicado em Java + EARLY-EXIT ao atingir o limit, evita varrer toda a base. Combinação de filtros: q, name e tuss são todos AND. O q aceita múltiplos tokens separados por espaço — cada token é roteado individualmente (dígitos viram prefixo de código, texto vira contains no nome normalizado sem acentuação). Útil para 'consulta hospitalar' → casa entradas com AMBAS as palavras. CACHE DE BORDA (não Redis): a resposta sai com Cache-Control: public, max-age=300, stale-while-revalidate=60 — o browser/CDN absorve keystrokes repetidos (usuário apaga 'cons' e digita de novo = zero hit na origem) sem o custo de um round-trip Redis num caminho que já é sub-milissegundo. DEGRADAÇÃO GRACIOSA: se a BrasilAPI cair, o snapshot local responde direto do heap sem 503.",
+      params: [
+        { name: "q", type: "string", description: "Query livre. Pode conter texto e/ou dígitos misturados; cada token é AND (ex.: 'consulta 1010' → nome contém 'consulta' E código começa com '1010')." },
+        { name: "name", type: "string", description: "Filtro adicional só por nome (substring case-insensitive, sem acentuação)." },
+        { name: "tuss", type: "string", description: "Filtro adicional só por prefixo numérico de código (até 10 dígitos)." },
+        { name: "limit", type: "number", description: "Tamanho máximo da página (1 a 20). Default 10." }
+      ],
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "public, max-age=300, stale-while-revalidate=60",
+        "X-Source": "BrasilAPI-TUSS"
+      },
+      response: [
+        { tuss: "10101012", nome: "Consulta em consultório (no horário normal ou preestabelecido)" },
+        { tuss: "10101020", nome: "Consulta em domicílio" },
+        { tuss: "10101039", nome: "Consulta em pronto socorro" },
+        { tuss: "10102019", nome: "Visita hospitalar (paciente internado)" }
+      ]
+    },
+    {
+      title: "TUSS — Busca / Listagem (ANS)",
+      method: "GET",
+      path: "/api/v1/saude/tuss",
+      strategy: "Cascata Hierárquica (BrasilAPI → Snapshot Local)",
+      cache: "Hard: 7d (tuss/search)",
+      providers: ["BrasilAPI", "Snapshot Local (~24k códigos)"],
+      badges: [
+        { label: "Fonte Oficial ANS", tone: "official" }
+      ],
+      description: "Busca/listagem paginada do dicionário TUSS — combine os parâmetros name (substring case-insensitive, normaliza acentuação) e tuss (prefixo numérico). Sem filtros, devolve a primeira página do dicionário inteiro. Engine de Resiliência: Tier 1 propaga limit/offset diretamente para a BrasilAPI; Tier 2 (snapshot local) aplica os mesmos filtros sobre o índice in-memory e pagina em Java. O campo 'fonte' na resposta identifica de qual tier veio o resultado — útil para o administrador self-host monitorar se o fallback foi acionado.",
+      params: [
+        { name: "name", type: "string", description: "Substring do nome do procedimento (case-insensitive)." },
+        { name: "tuss", type: "string", description: "Prefixo do código TUSS (filtra por família)." },
+        { name: "limit", type: "number", description: "Tamanho da página, 1 a 500 (omitir = página inteira)." },
+        { name: "offset", type: "number", description: "Deslocamento (default 0)." }
+      ],
+      headers: { "X-Cache": "REVALIDATED", "X-Source": "Local-Snapshot", "ETag": "\"tuss-search-consulta-50-0\"" },
+      response: {
+        total: 132,
+        limit: 3,
+        offset: 0,
+        fonte: "BrasilAPI-TUSS",
+        items: [
+          { tuss: "10101012", nome: "Consulta em consultório (no horário normal ou preestabelecido)" },
+          { tuss: "10101020", nome: "Consulta em domicílio" },
+          { tuss: "10101039", nome: "Consulta em pronto socorro" }
+        ]
+      }
     }
   ],
   insights: [
     {
-      title: "Health Score B2B",
+      title: "Health Score B2B (Dossiê de Onboarding por CNPJ)",
       method: "GET",
       path: "/api/v1/insights/health-score/{cnpj}",
-      strategy: "Parallel Orchestration",
-      cache: "Composite",
-      requires: { env: "GATEWAY_SISAB_SIDECAR_URL", label: "Sidecar Required" },
-      providers: ["CNPJ", "CNAE", "Heuristics"],
-      description: "Dossiê agregador para onboarding B2B. Orquestra múltiplos domínios internos incluindo auditoria de saúde.",
+      strategy: "Orquestrador (CNPJ sequencial → CNAE + Heurística paralelos)",
+      cache: "Sem cache no orquestrador (caches herdados dos serviços internos)",
+      providers: ["BrasilAPI CNPJ", "ReceitaWS", "MinhaReceita", "IBGE CONCLA (CNAE)", "Snapshot Local CNAE"],
+      description: "Dossiê agregador para onboarding B2B (clínicas no ERP CerneBR). A partir de UM CNPJ, devolve em uma só resposta: (1) cadastro Receita Federal — razão social, situação, endereço; (2) descrição oficial CONCLA do CNAE principal; (3) sinal HEURÍSTICO de pertencimento ao setor saúde, derivado da divisão CNAE (2 primeiros dígitos). Pipeline: Etapa A — CnpjService.findByCnpj em cascata BrasilAPI → ReceitaWS → MinhaReceita; o cnaePrincipal retornado vira insumo. Etapa B (CnaeService — IBGE → snapshot local) e Etapa C (classificador heurístico de setor) rodam em paralelo via Virtual Threads (Java 21) — economia pura de latência agregada. Heurística do setor saúde: divisões 86/87/88 da CONCLA (Seção Q) marcam setorSaude=true e devolvem orientação textual para o ERP consultar CNES por estabelecimento+IBGE no próximo passo (o gateway NÃO faz lookup CNES por CNPJ — o DATASUS não indexa assim). Resiliência: Etapa A em 503 → endpoint devolve 503; Etapa B em 503 → ramoAtividade vem com descricao='Descrição indisponível…' e a resposta segue 200 (degradação graciosa).",
       params: [
-        { name: "cnpj", type: "string", description: "CNPJ 14 dígitos." }
+        { name: "cnpj", type: "string", description: "CNPJ com 14 dígitos numéricos, sem pontuação (regex \\d{14})." }
       ],
-      headers: { "X-Insight-Engine": "V1" },
+      headers: { "Content-Type": "application/json", "X-Cache": "MISS", "X-Pipeline": "cnpj→(cnae‖setor)" },
       response: {
-        cnpj: "00000000000191",
-        ramoAtividade: "Saúde",
-        scoreSaude: "ALTO",
-        recomendacao: "Liberar módulo financeiro APS"
+        empresa: {
+          cnpj: "12345678000199",
+          razaoSocial: "HOSPITAL SANTA CASA DE MISERICÓRDIA LTDA",
+          nomeFantasia: "SANTA CASA",
+          situacao: "ATIVA",
+          cep: "01310100",
+          uf: "SP",
+          municipio: "São Paulo"
+        },
+        ramoAtividade: {
+          codigo: "8610101",
+          descricao: "Atividades de atendimento hospitalar, exceto pronto-socorro e unidades para atendimento a urgências"
+        },
+        registroSaude: {
+          setorSaude: true,
+          categoria: "Atividades de atenção à saúde humana",
+          observacao: "Estabelecimento provável da rede de saúde — consultar /api/v1/saude/cnes/{cnesBase}/profissionais?ibge={ibge} quando o código CNES do estabelecimento estiver disponível."
+        }
       }
     }
   ],
@@ -757,6 +911,406 @@ const endpoints: Record<string, Endpoint[]> = {
           status: "Objeto postado"
         }],
         isEntregue: false
+      }
+    },
+    {
+      title: "CPTEC — Cidades (Lookup)",
+      method: "GET",
+      path: "/api/v1/operacional/cptec/cidade/{nome}",
+      strategy: "Hedged Request",
+      cache: "Hard: 1h (cptec/cidade)",
+      providers: ["CPTEC/INPE (Oficial XML)", "BrasilAPI"],
+      badges: [
+        { label: "Fonte Oficial CPTEC/INPE", tone: "official" }
+      ],
+      description: "Busca cidades no banco do CPTEC pelo nome — devolve o id numérico exigido pelas rotas de previsão e ondas. Engine de Resiliência: hedge paralelo entre CPTEC/INPE direto (XML legado em HTTP) e BrasilAPI (proxy do mesmo XML, com Cloudflare na borda). O HedgedExecutor cancela o perdedor para preservar quota; se ambos falharem, retorna 503 RFC 7807. Cache TTL 1h cobre rajadas de dashboards agro/logístico sem servir nada estranho.",
+      params: [
+        { name: "nome", type: "string", description: "Nome ou trecho da cidade (mínimo 2 caracteres)." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Hedged-Winner": "CPTEC-INPE", "ETag": "\"cptec-cidade-sao-paulo\"" },
+      response: [
+        { nome: "São Paulo", estado: "SP", regiao: "Sudeste", id: 244 },
+        { nome: "São Paulo", estado: "RS", regiao: "Sul", id: 4914 }
+      ]
+    },
+    {
+      title: "CPTEC — Condições METAR de todas as Capitais",
+      method: "GET",
+      path: "/api/v1/operacional/cptec/clima/capital",
+      strategy: "Hedged Request",
+      cache: "Hard: 1h (cptec/capitais)",
+      providers: ["CPTEC/INPE (Oficial XML)", "BrasilAPI"],
+      badges: [
+        { label: "Fonte Oficial CPTEC/INPE", tone: "official" }
+      ],
+      description: "Snapshot METAR atual das 27 capitais brasileiras — temperatura, pressão, vento e condição traduzida (sigla CPTEC + descrição). Engine de Resiliência: hedge paralelo entre o XML legado do INPE (http://servicos.cptec.inpe.br/XML/capitais/condicoesAtuais.xml) e a BrasilAPI; o vencedor é canalizado para o cliente, o perdedor é cancelado.",
+      params: [],
+      headers: { "X-Cache": "HIT", "X-Hedged-Winner": "BrasilAPI-CPTEC", "ETag": "\"cptec-capitais-2026-05-10T13\"" },
+      response: [
+        {
+          codigoIcao: "SBSP",
+          atualizadoEm: "2026-05-10T13:00",
+          pressaoAtmosferica: "1014",
+          vento: "12",
+          direcaoVento: "180",
+          umidade: "65",
+          condicao: "ec",
+          condicaoDesc: "Encoberto com Chuvas Isoladas",
+          temp: "22"
+        },
+        {
+          codigoIcao: "SBBR",
+          atualizadoEm: "2026-05-10T13:00",
+          pressaoAtmosferica: "1015",
+          vento: "8",
+          direcaoVento: "90",
+          umidade: "45",
+          condicao: "ps",
+          condicaoDesc: "Predomínio de Sol",
+          temp: "27"
+        }
+      ]
+    },
+    {
+      title: "CPTEC — Condições METAR por Aeroporto (ICAO)",
+      method: "GET",
+      path: "/api/v1/operacional/cptec/clima/aeroporto/{icao}",
+      strategy: "Hedged Request",
+      cache: "Hard: 1h (cptec/aeroporto)",
+      providers: ["CPTEC/INPE (Oficial XML)", "BrasilAPI"],
+      badges: [
+        { label: "Fonte Oficial CPTEC/INPE", tone: "official" }
+      ],
+      description: "Condições METAR atuais para um aeroporto específico via código ICAO de 4 letras. Útil para janelas de pouso/decolagem, planejamento de rota de carga aérea e operações 24h. Engine de Resiliência: hedge paralelo entre /estacao/{icao}/condicoesAtuais.xml (INPE) e /api/cptec/v1/clima/aeroporto/{icao} (BrasilAPI). O cliente recebe a primeira resposta válida; cache absorve consultas repetidas durante a mesma janela meteorológica.",
+      params: [
+        { name: "icao", type: "string", description: "Código ICAO de 4 letras (ex: SBGR para Guarulhos)." }
+      ],
+      headers: { "X-Cache": "MISS", "X-Hedged-Winner": "CPTEC-INPE" },
+      response: {
+        codigoIcao: "SBGR",
+        atualizadoEm: "2026-05-10T13:00",
+        pressaoAtmosferica: "1014",
+        vento: "10",
+        direcaoVento: "170",
+        umidade: "60",
+        condicao: "pn",
+        condicaoDesc: "Parcialmente Nublado",
+        temp: "23"
+      }
+    },
+    {
+      title: "CPTEC — Previsão Climática (até 6 dias)",
+      method: "GET",
+      path: "/api/v1/operacional/cptec/clima/previsao/{cityCode}",
+      strategy: "Hedged Request",
+      cache: "Hard: 1h (cptec/previsao)",
+      providers: ["CPTEC/INPE (Oficial XML)", "BrasilAPI"],
+      badges: [
+        { label: "Fonte Oficial CPTEC/INPE", tone: "official" }
+      ],
+      description: "Previsão climática multi-dias para uma cidade brasileira — temperatura mínima/máxima, condição traduzida e índice UV. Use ?dias=N (1–6) para reduzir a janela. Engine de Resiliência: hedge paralelo INPE+BrasilAPI; o INPE serve XML legado (HTTP, pode picar sob carga matinal de briefings agro), a BrasilAPI tem latência mais alta mas estabilidade maior (Cloudflare na borda). Hedge garante a menor latência dos dois caminhos saudáveis.",
+      params: [
+        { name: "cityCode", type: "number", description: "Código numérico da cidade (use /cptec/cidade/{nome} para descobrir)." },
+        { name: "dias", type: "number", description: "Janela 1–6 dias (default 3). Acima de 6 é silenciosamente truncado pelo upstream." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Hedged-Winner": "BrasilAPI-CPTEC", "ETag": "\"cptec-prev-244-3\"" },
+      response: {
+        cidade: "São Paulo",
+        estado: "SP",
+        atualizadoEm: "10/05/2026 13:00",
+        clima: [
+          { data: "2026-05-11", condicao: "pn", condicaoDesc: "Parcialmente Nublado", min: 14, max: 22, indiceUv: 8 },
+          { data: "2026-05-12", condicao: "ci", condicaoDesc: "Chuvas Isoladas", min: 15, max: 20, indiceUv: 6 },
+          { data: "2026-05-13", condicao: "ps", condicaoDesc: "Predomínio de Sol", min: 13, max: 24, indiceUv: 9 }
+        ]
+      }
+    },
+    {
+      title: "CPTEC — Previsão Semanal por Coordenadas (lat/long)",
+      method: "GET",
+      path: "/api/v1/operacional/cptec/clima/previsao/semana/{lat}/{lon}",
+      strategy: "Hedged Request (Coordenadas → cidade mais próxima)",
+      cache: "Hard: 1h (cptec, key arredondada 4 casas decimais ≈ 11m)",
+      providers: ["CPTEC/INPE (Oficial XML)", "BrasilAPI"],
+      badges: [
+        { label: "Fonte Oficial CPTEC/INPE", tone: "official" }
+      ],
+      description: "Previsão semanal (até 6 dias) a partir de coordenadas geográficas WGS84 — dispensa o lookup prévio de cityCode. Caso de uso típico: frotas com telemetria GPS, drones agro, fazendas com coordenadas fixas, ERPs de logística que cruzam lat/long de hubs/entregas. O CPTEC resolve internamente a estação meteorológica mais próxima do ponto e devolve a previsão dessa cidade. Engine de Resiliência: hedge paralelo entre INPE (/cidade/7dias/{lat}/{long}/previsaoLatLon.xml, XML legado em HTTP) e BrasilAPI (proxy do mesmo XML, com Cloudflare). HedgedExecutor cancela o perdedor para preservar quota; ambos fora → 503. Cache-key arredondada a 4 casas decimais (~11 metros) colapsa o jitter natural de GPS — dois pings do mesmo veículo em pontos vizinhos compartilham o registro Redis. Pontos fora do território brasileiro (mar aberto, países vizinhos) retornam 503 com 'cidade não localizada'.",
+      params: [
+        { name: "lat", type: "number", description: "Latitude em graus decimais WGS84 (Brasil aproximadamente -33 a 5)." },
+        { name: "lon", type: "number", description: "Longitude em graus decimais WGS84 (Brasil aproximadamente -75 a -34)." },
+        { name: "dias", type: "number", description: "Janela 1–6 dias (default 6)." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Hedged-Winner": "CPTEC-INPE", "ETag": "\"cptec-prev-semana--23.5505--46.6333\"" },
+      response: {
+        cidade: "São Paulo",
+        estado: "SP",
+        atualizadoEm: "10/05/2026 13:00",
+        clima: [
+          { data: "2026-05-11", condicao: "pn", condicaoDesc: "Parcialmente Nublado", min: 14, max: 22, indiceUv: 8 },
+          { data: "2026-05-12", condicao: "ci", condicaoDesc: "Chuvas Isoladas", min: 15, max: 20, indiceUv: 6 },
+          { data: "2026-05-13", condicao: "ps", condicaoDesc: "Predomínio de Sol", min: 13, max: 24, indiceUv: 9 },
+          { data: "2026-05-14", condicao: "pn", condicaoDesc: "Parcialmente Nublado", min: 14, max: 23, indiceUv: 7 },
+          { data: "2026-05-15", condicao: "ec", condicaoDesc: "Encoberto com Chuvas Isoladas", min: 13, max: 19, indiceUv: 5 },
+          { data: "2026-05-16", condicao: "c",  condicaoDesc: "Chuva", min: 12, max: 17, indiceUv: 4 }
+        ]
+      }
+    },
+    {
+      title: "CPTEC — Ondas e Vento Marítimo",
+      method: "GET",
+      path: "/api/v1/operacional/cptec/ondas/{cityCode}",
+      strategy: "Hedged Request",
+      cache: "Hard: 1h (cptec/ondas)",
+      providers: ["CPTEC/INPE (Oficial XML)", "BrasilAPI"],
+      badges: [
+        { label: "Fonte Oficial CPTEC/INPE", tone: "official" }
+      ],
+      description: "Boletim de ondas e vento marítimo agrupado por dia para cidades litorâneas — alimenta planejamento portuário, descarga de granéis, logística costeira e janelas de cabotagem. Engine de Resiliência: hedge paralelo entre INPE (/cidade/{code}/todos/tempos/ondas.xml) e BrasilAPI (/api/cptec/v1/ondas/{code}/{dias}). O Gateway agrupa medições hora-a-hora em buckets de dia para reduzir payload.",
+      params: [
+        { name: "cityCode", type: "number", description: "Código numérico da cidade litorânea." },
+        { name: "dias", type: "number", description: "Janela 1–6 dias (default 3)." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Hedged-Winner": "CPTEC-INPE" },
+      response: {
+        cidade: "Itaqui",
+        estado: "MA",
+        atualizadoEm: "10/05/2026 13:00",
+        ondas: [
+          {
+            data: "2026-05-11",
+            dadosOndas: [
+              { hora: "06:00-03", vento: "12", direcaoVento: "NE", direcaoVentoDesc: "Nordeste", alturaOnda: "1.2", direcaoOnda: "S", direcaoOndaDesc: "Sul", agitacao: "Moderado" },
+              { hora: "12:00-03", vento: "15", direcaoVento: "E", direcaoVentoDesc: "Leste", alturaOnda: "1.5", direcaoOnda: "SE", direcaoOndaDesc: "Sudeste", agitacao: "Moderado" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      title: "Status Público (Observabilidade Self-Host)",
+      method: "GET",
+      path: "/api/v1/status",
+      strategy: "Agregação de MeterRegistry + CircuitBreakerRegistry",
+      cache: "Sem cache de servidor — Cache-Control: no-store (sempre real-time)",
+      providers: ["Micrometer", "Resilience4j", "Redis (ping)"],
+      badges: [
+        { label: "Endpoint Público (sem auth)", tone: "info" },
+        { label: "Sem Rate-Limit", tone: "info" }
+      ],
+      description: "Snapshot consolidado da saúde do gateway e providers upstream — formato amigável para STATUS PAGES públicos (estilo status.cernebr.com) e UPTIME MONITORS externos. Substitui o parsing de /actuator/health (que mistura JVM, Redis e providers num único blob e em produção fica protegido por show-details: when-authorized). Engine de Agregação: ITERA o MeterRegistry filtrando 'gateway.provider.requests' (counter tagueado com domain/provider/outcome) — calcula total de requisições + taxa de sucesso por (domínio, provider). Para latência média, itera 'gateway.provider.latency' (timer com as mesmas tags). Para o estado do Circuit Breaker, consulta o CircuitBreakerRegistry do Resilience4j; o match métrica→CB é fuzzy (normalização lowercase sem hífen, busca por substring) porque os nomes seguem convenções diferentes (provider tag 'bcb-olinda-ptax' ↔ CB name 'cambioBcbOlindaCB'). Critério de Status por PROVIDER: CB OPEN/FORCED_OPEN ou taxa de falha > 50% = indisponivel; CB HALF_OPEN ou taxa entre 5%-50% = degradado; CB CLOSED (ou ausente) e taxa ≤ 5% = operacional; sem requisições históricas = sem_trafego (evita falsa sensação de saúde antes da primeira request). Critério por DOMÍNIO: pior caso entre os providers ativos. PÚBLICO + SEM RATE-LIMIT: o WebMvcConfig exclui deliberadamente /api/v1/status do interceptor de rate-limit (caso o gateway esteja rodando em modo Playground com limite ativo) — durante um incidente, o número de checks externos AUMENTA, então rate-limitar a observabilidade é exatamente o oposto do que se precisa. Cache-Control: no-store impede que CDN/browser congelem um snapshot e mascarem o incidente em curso. Custo: ~50ms (iteração linear sobre meters + ping Redis com timeout curto); monitors 1×/min absorvem isso confortavelmente.",
+      params: [],
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      response: {
+        versao: "0.0.1-SNAPSHOT",
+        ambiente: "default",
+        geradoEm: "2026-05-11T18:30:00Z",
+        gateway: {
+          status: "degradado",
+          uptime: "3d 4h 12m",
+          redis: { status: "operacional", latenciaMs: 2 }
+        },
+        dominios: [
+          {
+            nome: "cambio",
+            status: "degradado",
+            requisicoes: 12483,
+            taxaSucesso: 0.94,
+            providers: [
+              { nome: "awesomeapi-cambio", status: "operacional", requisicoes: 4831, taxaSucesso: 0.99, latenciaMediaMs: 412, circuitBreaker: "CLOSED" },
+              { nome: "bcb-olinda-ptax", status: "indisponivel", requisicoes: 3812, taxaSucesso: 0.21, latenciaMediaMs: 1217, circuitBreaker: "OPEN" },
+              { nome: "brasilapi-ptax", status: "operacional", requisicoes: 3840, taxaSucesso: 0.97, latenciaMediaMs: 638, circuitBreaker: "CLOSED" }
+            ]
+          },
+          {
+            nome: "cep",
+            status: "operacional",
+            requisicoes: 87412,
+            taxaSucesso: 0.99,
+            providers: [
+              { nome: "awesomeapi", status: "operacional", requisicoes: 28140, taxaSucesso: 0.99, latenciaMediaMs: 285, circuitBreaker: "CLOSED" },
+              { nome: "brasilapi", status: "operacional", requisicoes: 30482, taxaSucesso: 0.99, latenciaMediaMs: 312, circuitBreaker: "CLOSED" },
+              { nome: "viacep", status: "operacional", requisicoes: 28790, taxaSucesso: 1.00, latenciaMediaMs: 198, circuitBreaker: "CLOSED" }
+            ]
+          },
+          {
+            nome: "cptec",
+            status: "sem_trafego",
+            requisicoes: 0,
+            taxaSucesso: null,
+            providers: [
+              { nome: "brasilapi-cptec", status: "sem_trafego", requisicoes: 0, taxaSucesso: null, latenciaMediaMs: null, circuitBreaker: "CLOSED" },
+              { nome: "cptec-inpe", status: "sem_trafego", requisicoes: 0, taxaSucesso: null, latenciaMediaMs: null, circuitBreaker: "CLOSED" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      title: "Registro.br — Disponibilidade de Domínio (WHOIS)",
+      method: "GET",
+      path: "/api/v1/operacional/registrobr/{dominio}",
+      strategy: "Hedged Request",
+      cache: "Hard: 10min (registroBr)",
+      providers: ["Registro.br (NIC.br Oficial)", "BrasilAPI"],
+      badges: [
+        { label: "Fonte Oficial NIC.br", tone: "official" }
+      ],
+      description: "Consulta WHOIS de disponibilidade de domínios .br (todos os TLDs publicados pelo NIC.br: .com.br, .net.br, .gov.br, etc.). Resposta canônica: AVAILABLE, UNAVAILABLE, EXPIRED, WAITING + lista de sugestões de TLDs alternativos. Engine de Resiliência: hedge paralelo entre o endpoint ajax/avail do registro.br e o proxy BrasilAPI; ambos consomem o mesmo back-end NIC.br, então o hedge cobre instabilidades de borda (Cloudflare/Fastly) sem deriva semântica. Cache curto (10min) porque domínio é recurso que pode ser registrado em segundos — TTL longo arrisca mascarar movimentações reais.",
+      params: [
+        { name: "dominio", type: "string", description: "Domínio .br canônico com TLD (ex: google.com.br)." }
+      ],
+      headers: { "X-Cache": "MISS", "X-Hedged-Winner": "Registro.br", "ETag": "\"regbr-google.com.br\"" },
+      response: {
+        dominio: "google.com.br",
+        status: "UNAVAILABLE",
+        disponivel: false,
+        motivo: "REGISTERED",
+        statusPublicacao: "PUBLISHED",
+        sugestoes: ["google.net.br", "google.app.br"],
+        provedor: "Registro.br"
+      }
+    }
+  ],
+  licitacoes: [
+    {
+      title: "Licitações Ativas (Agregação Unificada)",
+      method: "GET",
+      path: "/v1/licitacoes/ativas",
+      strategy: "Cascata Sequencial + RAC + Normalização de DTO",
+      cache: "Soft: 30m / Hard: 12h (licitacoesAtivas)",
+      providers: ["ComprasNet / PNCP (Oficial)", "Licitanet", "BNC", "BLL"],
+      badges: [
+        { label: "PNCP — Fonte Oficial (Lei 14.133/2021)", tone: "official" },
+        { label: "Contrato Canônico Unificado", tone: "info" }
+      ],
+      description: "Lista licitações publicadas e em fase de propostas em UM ÚNICO contrato canônico (LicitacaoResumoDTO), combinando o estado dos 4 portais. Filtros opcionais por portal, UF e modalidade. Engine de Resiliência em DUAS camadas: (1) CASCATA SEQUENCIAL — não usa hedge porque a BLL e o BNC são portais sensíveis a martelagem (bloqueiam IPs sob carga); rodar 4 chamadas em paralelo a cada refresh-ahead violaria a quota. A ordem de cascata é ComprasNet → Licitanet → BNC → BLL (do REST mais barato ao scraping mais pesado). (2) REFRESH-AHEAD CACHE com Soft-TTL 30m e Hard-TTL 12h — chaves quentes (filtros usados por dashboards B2B em tempo de pregão) refrescam em background sem prejudicar o consumidor; cache distribuído via Redis para todos os pods. DEGRADAÇÃO PARCIAL: se um ou dois portais falharem, a resposta ainda é 200 com o array 'portaisFalhos' populado — o ERP/dashboard decide se aceita a parcial ou marca a coleta como incompleta. 503 só é emitido quando os 4 portais falham simultaneamente e não há cache stale para servir. Casos de uso: monitoring B2B de oportunidades por NCM/CATSER, scoring automático de pregões compatíveis com o portfólio do fornecedor, dossiê consolidado para due diligence de propostas, alertas de fim-de-prazo via webhooks externos.",
+      params: [
+        { name: "portal", type: "string", description: "Restringe a um portal específico: comprasnet, bll, bnc, licitanet. Default: agrega todos os 4." },
+        { name: "uf", type: "string", description: "UF do órgão promotor (sigla 2 letras, ex: SP, RJ). Aplicado server-side pelos portais que suportam; in-memory nos demais." },
+        { name: "modalidade", type: "string", description: "Modalidade canônica: pregao_eletronico, pregao_presencial, concorrencia, dispensa, inexigibilidade, leilao, concurso, dialogo_competitivo." }
+      ],
+      headers: { "X-Cache": "HIT", "X-Cascade": "ComprasNet→Licitanet→BNC→BLL", "X-Portais-Respondidos": "comprasnet,licitanet,bnc", "X-Portais-Falhos": "bll", "ETag": "\"licitacoes-ativas-SP-pregao_eletronico-v2\"" },
+      response: {
+        total: 47,
+        portaisRespondidos: ["comprasnet", "licitanet", "bnc"],
+        portaisFalhos: ["bll"],
+        coletadoEm: "2026-05-11T13:45:00Z",
+        resultados: [
+          {
+            portal: "comprasnet",
+            identificador: "00394460000141-2026-1230",
+            numero: "Pregão Eletrônico 123/2026",
+            objetoResumido: "Aquisição de equipamentos de informática (notebooks, monitores e periféricos) para a Secretaria Municipal de Educação.",
+            modalidade: "pregao_eletronico",
+            uf: "SP",
+            orgao: {
+              nome: "PREFEITURA DO MUNICÍPIO DE SÃO PAULO",
+              uasg: "925000",
+              cnpj: "46395000000139",
+              municipio: "São Paulo",
+              uf: "SP"
+            },
+            dataAbertura: "2026-06-15T13:00:00Z",
+            dataEncerramento: "2026-06-15T18:00:00Z",
+            valorEstimado: 245000.00,
+            urlOriginal: "https://pncp.gov.br/app/editais/46395000000139/2026/1230"
+          },
+          {
+            portal: "licitanet",
+            identificador: "PR-2026-08823",
+            numero: "PE 88/2026",
+            objetoResumido: "Registro de preços para fornecimento de material escolar para a rede municipal de ensino.",
+            modalidade: "pregao_eletronico",
+            uf: "PR",
+            orgao: {
+              nome: "MUNICÍPIO DE CURITIBA",
+              cnpj: "76417005000186",
+              municipio: "Curitiba",
+              uf: "PR"
+            },
+            dataAbertura: "2026-06-20T14:00:00Z",
+            dataEncerramento: "2026-06-20T17:30:00Z",
+            valorEstimado: 87320.50,
+            urlOriginal: "https://app.licitanet.com.br/processo/PR-2026-08823"
+          }
+        ]
+      }
+    },
+    {
+      title: "Detalhe de Licitação (Itens + Anexos + Datas-marco)",
+      method: "GET",
+      path: "/v1/licitacoes/{portal}/{identificador}",
+      strategy: "Single-Provider + RAC + Normalização de DTO",
+      cache: "Soft: 2h / Hard: 12h (licitacoesDetalhe)",
+      providers: ["ComprasNet / PNCP", "Licitanet", "BNC", "BLL (Jsoup)"],
+      badges: [
+        { label: "Contrato Canônico Estendido", tone: "info" }
+      ],
+      description: "Resolve um edital específico no portal indicado e devolve o contrato canônico EXPANDIDO: itens/lotes com quantidade, unidade, código de catálogo (CATSER/CATMAT no caso federal), valor estimado e flag ME/EPP; anexos (edital, termo de referência, planilha de quantitativos) com URL absoluta no portal; datas-marco (publicação, abertura, encerramento) já normalizadas em UTC; rótulo BRUTO da modalidade preservado em modalidadeOriginal — útil para casos como 'Pregão Eletrônico — SRP' ou 'Reabertura' que o normalizador dobra em PREGAO_ELETRONICO mas o cliente final pode querer ver intacto. Identificador segue o padrão exposto na listagem: para ComprasNet, formato '{cnpjOrgao}-{ano}-{sequencial}' (ex: 00394460000141-2026-1230); para BLL/BNC/Licitanet, slug interno do portal. Em caso de portal fora ou Circuit Breaker aberto, devolve 503 ProblemDetail (RFC 7807) com o providerName em problem.provider e traceId para correlação no Grafana. 404 determinístico quando o portal responde mas o identificador não existe — distingue 'não localizado' de 'não pude verificar'.",
+      params: [
+        { name: "portal", type: "string", description: "Slug do portal de origem: comprasnet, bll, bnc, licitanet." },
+        { name: "identificador", type: "string", description: "Identificador interno do portal (ver campo identificador na listagem)." }
+      ],
+      headers: { "X-Cache": "MISS", "X-Source": "PNCP-ComprasNet", "X-Provider-Latency-Ms": "412", "ETag": "\"licit-comprasnet-00394460000141-2026-1230\"" },
+      response: {
+        portal: "comprasnet",
+        identificador: "00394460000141-2026-1230",
+        numero: "Pregão Eletrônico 123/2026",
+        objeto: "Aquisição de equipamentos de informática (notebooks, monitores e periféricos) para a Secretaria Municipal de Educação, conforme especificações técnicas constantes no Anexo I do edital.",
+        modalidade: "pregao_eletronico",
+        modalidadeOriginal: "Pregão Eletrônico — SRP",
+        uf: "SP",
+        orgao: {
+          nome: "PREFEITURA DO MUNICÍPIO DE SÃO PAULO",
+          uasg: "925000",
+          cnpj: "46395000000139",
+          identificadorPortal: "00394460000141-2026-1230",
+          municipio: "São Paulo",
+          uf: "SP"
+        },
+        dataAbertura: "2026-06-15T13:00:00Z",
+        dataEncerramento: "2026-06-15T18:00:00Z",
+        dataPublicacao: "2026-05-11T11:30:00Z",
+        valorEstimado: 245000.00,
+        urlOriginal: "https://pncp.gov.br/app/editais/46395000000139/2026/1230",
+        situacao: "PUBLICADO",
+        itens: [
+          {
+            numero: 1,
+            descricao: "Notebook corporativo, processador 8 núcleos, 16GB RAM, SSD 512GB, tela 14\" Full HD, garantia 36 meses",
+            quantidade: 120,
+            unidade: "UND",
+            codigoCatalogo: "150188",
+            valorUnitarioEstimado: 5800.00,
+            valorTotalEstimado: 696000.00,
+            exclusivoMeEpp: false
+          },
+          {
+            numero: 2,
+            descricao: "Monitor LED 24\" Full HD, entradas HDMI e DisplayPort, ajuste de altura, garantia 24 meses",
+            quantidade: 240,
+            unidade: "UND",
+            codigoCatalogo: "150189",
+            valorUnitarioEstimado: 1250.00,
+            valorTotalEstimado: 300000.00,
+            exclusivoMeEpp: true
+          }
+        ],
+        anexos: [
+          {
+            titulo: "Edital Pregão Eletrônico 123-2026",
+            url: "https://pncp.gov.br/app/editais/46395000000139/2026/1230/edital.pdf",
+            contentType: "application/pdf",
+            tamanhoBytes: 524288
+          },
+          {
+            titulo: "Termo de Referência — Anexo I",
+            url: "https://pncp.gov.br/app/editais/46395000000139/2026/1230/anexo-i.pdf",
+            contentType: "application/pdf",
+            tamanhoBytes: 287456
+          }
+        ]
       }
     }
   ]
