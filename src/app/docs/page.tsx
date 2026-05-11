@@ -146,13 +146,13 @@ const endpoints: Record<string, Endpoint[]> = {
       }
     },
     {
-      title: "IBGE - UFs (Estados)",
+      title: "IBGE - Estados (UFs)",
       method: "GET",
-      path: "/v1/cadastral/ibge/uf",
-      strategy: "RAC + Memory Map",
+      path: "/api/v1/cadastral/ibge/uf",
+      strategy: "Cascata Hierárquica (Oficial → BrasilAPI)",
       cache: "Soft: 30d / Hard: 365d",
-      providers: ["IBGE (Localidades)"],
-      description: "Lista todas as 27 Unidades Federativas do Brasil. Inclui capitais via mapa estático interno para suprir lacuna do payload oficial do IBGE.",
+      providers: ["IBGE (Oficial)", "BrasilAPI"],
+      description: "Lista as 27 unidades federativas. Prioriza o portal de serviços do IBGE; BrasilAPI entra como fallback automático para garantir disponibilidade em caso de downtime governamental.",
       params: [],
       headers: { "X-Cache": "HIT" },
       response: [
@@ -169,11 +169,11 @@ const endpoints: Record<string, Endpoint[]> = {
     {
       title: "IBGE - Detalhe UF",
       method: "GET",
-      path: "/v1/cadastral/ibge/uf/{codeOrSigla}",
-      strategy: "Hedged (UF + População)",
+      path: "/api/v1/cadastral/ibge/uf/{codeOrSigla}",
+      strategy: "Cascata Hierárquica (Oficial → BrasilAPI)",
       cache: "Soft: 30d / Hard: 365d",
-      providers: ["IBGE (Localidades)", "IBGE (SIDRA/População)"],
-      description: "Detalhes de uma UF específica enriquecidos com a estimativa populacional mais recente. O dado populacional é best-effort (fallback nulo se indisponível).",
+      providers: ["IBGE (Oficial)", "BrasilAPI"],
+      description: "Detalhes de uma UF com estimativa populacional (best-effort). O fallback BrasilAPI já integra a população na resposta principal, evitando round-trips extras.",
       params: [
         { name: "codeOrSigla", type: "string", description: "Sigla (ex: SP) ou código IBGE (ex: 35)." }
       ],
@@ -192,11 +192,11 @@ const endpoints: Record<string, Endpoint[]> = {
     {
       title: "IBGE - Municípios",
       method: "GET",
-      path: "/v1/cadastral/ibge/uf/{sigla}/municipios",
-      strategy: "Hedged Parallel",
+      path: "/api/v1/cadastral/ibge/uf/{sigla}/municipios",
+      strategy: "Tiered Hedge (Hedge Interno → BrasilAPI Fallback)",
       cache: "Soft: 30d / Hard: 365d",
-      providers: ["IBGE (Gov)", "DadosAbertosBR"],
-      description: "Lista de municípios de uma UF com hedge entre dois provedores. Nomes normalizados em UPPERCASE e ordenação estável por código IBGE.",
+      providers: ["IBGE (Oficial)", "DadosAbertosBR", "BrasilAPI"],
+      description: "Hedge em paralelo entre IBGE-Gov e DadosAbertosBR (Tier 1). Caso ambos falhem, dispara fallback sequencial para BrasilAPI (Tier 2).",
       params: [
         { name: "sigla", type: "string", description: "Sigla da UF (2 letras)." }
       ],
@@ -212,10 +212,10 @@ const endpoints: Record<string, Endpoint[]> = {
       title: "DDD (ANATEL)",
       method: "GET",
       path: "/v1/cadastral/ddd/{ddd}",
-      strategy: "In-Memory Snapshot (ANATEL)",
+      strategy: "Cascata Hierárquica (ANATEL → BrasilAPI)",
       cache: "Soft: 90d / Hard: 365d",
-      providers: ["ANATEL (Quadro Nacional)"],
-      description: "Consulta do mapeamento oficial DDD -> UF e cidades atendidas. Snapshot persistente para garantir disponibilidade offline.",
+      providers: ["ANATEL (Oficial)", "BrasilAPI"],
+      description: "Consulta oficial DDD -> UF e cidades. BrasilAPI atua como rede de proteção caso o snapshot da ANATEL não consiga ser carregado.",
       params: [
         { name: "ddd", type: "string", description: "Código de 2 dígitos (ex: 11)." }
       ],
@@ -334,13 +334,13 @@ const endpoints: Record<string, Endpoint[]> = {
       }
     },
     {
-      title: "CVM - Corretoras (Listagem)",
+      title: "CVM - Corretoras",
       method: "GET",
       path: "/v1/financeiro/cvm/corretoras",
-      strategy: "In-Memory Snapshot",
+      strategy: "Cascata Hierárquica (CVM → BrasilAPI)",
       cache: "Soft: 7d / Hard: 30d",
-      providers: ["CVM (Dump Intermediários)"],
-      description: "Lista todas as corretoras autorizadas pela CVM. Utiliza snapshot mensal mantido em memória para performance extrema.",
+      providers: ["CVM (Oficial)", "BrasilAPI"],
+      description: "Listagem de corretoras autorizadas. BrasilAPI provê fallback granular tanto para listagem total quanto para busca por CNPJ.",
       params: [],
       headers: { "X-Cache": "HIT", "X-Snapshot-Date": "2026-05-01" },
       response: [
@@ -379,13 +379,13 @@ const endpoints: Record<string, Endpoint[]> = {
       }
     },
     {
-      title: "CVM - Fundos (Paginado)",
+      title: "CVM - Fundos",
       method: "GET",
       path: "/v1/financeiro/cvm/fundos",
-      strategy: "In-Memory Pagination",
+      strategy: "Cascata Hierárquica (CVM → BrasilAPI)",
       cache: "Soft: 7d / Hard: 30d",
-      providers: ["CVM (Dump FI)"],
-      description: "Listagem paginada de todos os fundos registrados na CVM (~30k registros). Parser robusto contra reordenação de colunas.",
+      providers: ["CVM (Oficial)", "BrasilAPI"],
+      description: "Cadastro de fundos CVM. Paginação robusta em memória no Tier 1; Fallback para API paginada da BrasilAPI no Tier 2.",
       params: [
         { name: "page", type: "number", description: "Página (1-based)." },
         { name: "size", type: "number", description: "Tamanho (máx 200)." }
@@ -430,10 +430,10 @@ const endpoints: Record<string, Endpoint[]> = {
       title: "B3 - Tickers (Ações)",
       method: "GET",
       path: "/v1/financeiro/b3/acoes",
-      strategy: "Parallel Multi-Page Aggregator",
+      strategy: "Cascata Hierárquica (B3 → BrasilAPI)",
       cache: "Soft: 7d / Hard: 30d",
-      providers: ["B3 (Oficial)"],
-      description: "Listagem completa de ações listadas na B3 (~600 emissoras). Agrega todas as páginas oficiais em paralelo na primeira chamada.",
+      providers: ["B3 (Oficial)", "BrasilAPI"],
+      description: "Listagem completa de ações. BrasilAPI entra como redundância caso o sistema oficial de listados da B3 fique instável.",
       params: [],
       headers: { "X-Cache": "HIT", "X-Latency": "<5ms" },
       response: [
@@ -452,10 +452,10 @@ const endpoints: Record<string, Endpoint[]> = {
       title: "B3 - Tickers (Fundos)",
       method: "GET",
       path: "/v1/financeiro/b3/fundos/{tipo}",
-      strategy: "Parallel Multi-Page Aggregator",
+      strategy: "Cascata Hierárquica (B3 → BrasilAPI)",
       cache: "Soft: 7d / Hard: 30d",
-      providers: ["B3 (Oficial)"],
-      description: "Listagem de tickers de fundos B3 (FII, FIAGRO, FIP, etc). Aceita normalização de hífen/underscore no tipo.",
+      providers: ["B3 (Oficial)", "BrasilAPI"],
+      description: "Listagem de fundos B3 (FII, FIA, etc). Fallback automático para BrasilAPI em caso de falha na agregação paralela.",
       params: [
         { name: "tipo", type: "string", description: "FII, FIAGRO-FII, FIA, etc." }
       ],
