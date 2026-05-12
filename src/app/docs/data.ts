@@ -241,7 +241,7 @@ export const endpoints: Record<string, Endpoint[]> = {
       },
     },
     {
-      title: 'IBGE - Municípios',
+      title: 'IBGE - Municípios (Por UF)',
       method: 'GET',
       path: '/api/v1/cadastral/ibge/uf/{sigla}/municipios',
       strategy: 'Tiered Hedge (Hedge Interno → BrasilAPI Fallback)',
@@ -263,6 +263,89 @@ export const endpoints: Record<string, Endpoint[]> = {
           codigo_ibge: '3550308',
         },
       ],
+    },
+    {
+      title: 'IBGE - Busca Global de Municípios',
+      method: 'GET',
+      path: '/api/v1/cadastral/ibge/municipios',
+      strategy: 'In-Memory Index + Cascata API',
+      cache: 'Hard: 365d',
+      providers: ['IBGE Base Local', 'IBGE (Oficial)'],
+      badges: [
+        { label: 'Base Local Indexada (5.5k+ cidades)', tone: 'official' },
+      ],
+      description:
+        'Super-motor de busca de municípios em memória com latência O(1). Permite busca exata pelo código IBGE (7 dígitos) ou busca textual fonética/substring (ignorando acentos e case). Caso a busca por código falhe localmente, aciona fallback em cascata para a API oficial do IBGE.',
+      params: [
+        {
+          name: 'busca',
+          type: 'string',
+          description:
+            'Termo de busca numérico (código exato) ou texto (substring flexível).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT', 'X-Source': 'In-Memory-Index' },
+      response: [
+        {
+          nome: 'SÃO PAULO',
+          codigo_ibge: '3550308',
+        },
+      ],
+    },
+    {
+      title: 'CBO - Catálogo de Ocupações',
+      method: 'GET',
+      path: '/api/v1/cadastral/cbo',
+      strategy: 'In-Memory Index',
+      cache: 'None (In-Memory)',
+      providers: ['MTE (Base Local)'],
+      badges: [
+        { label: 'Catálogo Oficial MTE (2.5k+ CBOs)', tone: 'official' },
+      ],
+      description:
+        'Motor de busca fonética para a Classificação Brasileira de Ocupações (CBO) servido via índice em memória de alta performance. Varre o catálogo canônico de 6 dígitos instantaneamente filtrando profissões por substring, ignorando casing e acentuação.',
+      params: [
+        {
+          name: 'busca',
+          type: 'string',
+          description:
+            'Parte do título da ocupação (ex: "medico", "operador").',
+        },
+      ],
+      headers: { 'X-Source': 'In-Memory-Index' },
+      response: [
+        {
+          codigo: '225125',
+          titulo: 'MÉDICO CLÍNICO',
+        },
+        {
+          codigo: '225124',
+          titulo: 'MÉDICO PEDIATRA',
+        },
+      ],
+    },
+    {
+      title: 'CBO - Detalhe por Código',
+      method: 'GET',
+      path: '/api/v1/cadastral/cbo/{codigo}',
+      strategy: 'O(1) Memory Lookup + Malha Resiliência',
+      cache: 'None (In-Memory)',
+      providers: ['MTE (Base Local)', 'CNES (Fallback)'],
+      badges: [{ label: 'Lookup O(1) Canônico', tone: 'official' }],
+      description:
+        'Traz o título exato de um CBO com base no código de 6 dígitos. Possui malha de resiliência acionável via integrações do CNES/MTE para códigos não listados no catálogo base de 2.562 ocupações.',
+      params: [
+        {
+          name: 'codigo',
+          type: 'string',
+          description: 'Código numérico exato de 6 dígitos (ex: 225125).',
+        },
+      ],
+      headers: { 'X-Source': 'In-Memory-Index' },
+      response: {
+        codigo: '225125',
+        titulo: 'MÉDICO CLÍNICO',
+      },
     },
     {
       title: 'DDD (ANATEL)',
@@ -786,6 +869,36 @@ export const endpoints: Record<string, Endpoint[]> = {
   ],
   fiscal: [
     {
+      title: 'eSocial - Risco Ocupacional (Tabela 27)',
+      method: 'GET',
+      path: '/api/v1/fiscal/esocial/risco-ocupacional',
+      strategy: 'In-Memory Canonical Data',
+      cache: 'None (In-Memory)',
+      providers: ['Tabela 27 eSocial'],
+      badges: [
+        { label: 'Fonte Oficial eSocial (Tabela 27)', tone: 'official' },
+      ],
+      description:
+        'Retorna os graus de risco (RAT/FAP) e códigos de insalubridade da Tabela 27 do eSocial cruzando IBGE e CBO. Resposta servida nativamente a partir de dados canônicos locais para resiliência máxima, garantindo conformidade com a folha de pagamento.',
+      params: [
+        {
+          name: 'ibge',
+          type: 'string',
+          description: 'Código IBGE (7 dígitos).',
+        },
+        { name: 'cbo', type: 'string', description: 'Código CBO (6 dígitos).' },
+      ],
+      headers: { 'X-Source': 'Local-eSocial' },
+      response: {
+        codigoIbge: '3550308',
+        codigoCbo: '225125',
+        grauRiscoRat: 'Grau 3',
+        fatorAcidentarioFap: '1.0000',
+        periculosidade: 'Insalubridade 20%',
+        fonte: 'Tabela 27 eSocial',
+      },
+    },
+    {
       title: 'NCM (Mercosul)',
       method: 'GET',
       path: '/api/v1/ncm/{codigo}',
@@ -857,6 +970,35 @@ export const endpoints: Record<string, Endpoint[]> = {
     },
   ],
   juridico: [
+    {
+      title: 'Trabalhista - Piso Salarial Sindical',
+      method: 'GET',
+      path: '/api/v1/juridico/convencoes/piso',
+      strategy: 'Client Defensivo + Snapshot',
+      cache: 'Hard: 30d',
+      providers: ['Sistema Mediador/MTE'],
+      badges: [{ label: 'Fonte Oficial MTE (Mediador)', tone: 'official' }],
+      description:
+        'Mapeia o piso normativo vigente em Acordos e Convenções Coletivas (Sistema Mediador) para o cruzamento CBO + IBGE. Essencial para auditorias de folha e compliance trabalhista. Possui malha de resiliência com snapshot local para garantir robustez jurídica em períodos de indisponibilidade governamental.',
+      params: [
+        {
+          name: 'ibge',
+          type: 'string',
+          description: 'Código IBGE do município.',
+        },
+        { name: 'cbo', type: 'string', description: 'Código CBO da ocupação.' },
+      ],
+      headers: { 'X-Cache': 'HIT', 'X-Source': 'MTE-Mediador' },
+      response: {
+        codigoIbge: '3550308',
+        codigoCbo: '225125',
+        pisoVigente: 3215.0,
+        sindicatoPatronal: 'SINDIPATRONAL',
+        sindicatoLaboral: 'SINDILABORAL',
+        validade: '2026-12-31',
+        fonte: 'Sistema Mediador/MTE',
+      },
+    },
     {
       title: 'Sanções (CEIS/CGU)',
       method: 'GET',
@@ -935,6 +1077,70 @@ export const endpoints: Record<string, Endpoint[]> = {
     },
   ],
   saude: [
+    {
+      title: 'Estatísticas - Profissionais (Densidade)',
+      method: 'GET',
+      path: '/api/v1/saude/estatisticas/profissionais',
+      strategy: 'Memória + CNES/SUS Integração',
+      cache: 'Soft: 24h / Hard: 7d',
+      providers: ['CNES/SUS', 'Cache Local'],
+      badges: [{ label: 'Dados Oficiais CNES/DATASUS', tone: 'official' }],
+      description:
+        'Retorna a contagem e densidade de profissionais ativos no barramento CNES/SUS para o cruzamento IBGE e CBO. Útil para análise de carência assistencial e planejamento de rede hospitalar.',
+      params: [
+        {
+          name: 'ibge',
+          type: 'string',
+          description: 'Código IBGE do município (7 dígitos).',
+        },
+        {
+          name: 'cbo',
+          type: 'string',
+          description: 'Código CBO da ocupação (6 dígitos).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT', 'X-Engine': 'CNES-Local-Cache' },
+      response: {
+        codigoIbge: '3550308',
+        codigoCbo: '225125',
+        quantidadeAtivos: 225,
+        profissionaisPorMilHabitantes: 2.25,
+        fonte: 'CNES/SUS',
+      },
+    },
+    {
+      title: 'SIGTAP - Auditoria de Procedimento',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/auditoria',
+      strategy: 'In-Memory SIGTAP Rules O(1)',
+      cache: 'None (In-Memory)',
+      providers: ['Tabela SIGTAP'],
+      badges: [{ label: 'Regras Oficiais SIGTAP/SUS', tone: 'official' }],
+      description:
+        'Valida a compatibilidade regulatória entre CBO e o procedimento na tabela SIGTAP. Essencial para auditoria de faturamento SUS e controle de glosas. A malha de regras é carregada em memória para latência O(1).',
+      params: [
+        {
+          name: 'ibge',
+          type: 'string',
+          description: 'Código IBGE do município.',
+        },
+        { name: 'cbo', type: 'string', description: 'Código CBO da ocupação.' },
+        {
+          name: 'procedimento',
+          type: 'string',
+          description: 'Código SIGTAP do procedimento (10 dígitos).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT', 'X-Engine': 'SIGTAP-Rules-O(1)' },
+      response: {
+        codigoIbge: '3550308',
+        codigoCbo: '225125',
+        codigoSigtap: '0301010072',
+        compativel: true,
+        justificativa: 'CBO Regulamentado para o procedimento',
+        fonte: 'Cache Local SIGTAP',
+      },
+    },
     {
       title: 'Auditoria APS',
       method: 'GET',
@@ -1300,6 +1506,35 @@ export const endpoints: Record<string, Endpoint[]> = {
   ],
   insights: [
     {
+      title: 'Inteligência Trabalhista - Remuneração',
+      method: 'GET',
+      path: '/api/v1/insights/trabalhista/remuneracao',
+      strategy: 'Consolidado + RAC',
+      cache: 'Soft: 24h / Hard: 7d',
+      providers: ['Novo CAGED/PDET'],
+      badges: [{ label: 'Fonte Oficial CAGED/PDET', tone: 'official' }],
+      description:
+        'Retorna médias salariais, teto e piso baseados nos microdados do Novo CAGED/PDET. Útil para estudos de mercado, viabilidade de contratação e dashboards econômicos regionais.',
+      params: [
+        {
+          name: 'ibge',
+          type: 'string',
+          description: 'Código IBGE (7 dígitos).',
+        },
+        { name: 'cbo', type: 'string', description: 'Código CBO (6 dígitos).' },
+      ],
+      headers: { 'X-Cache': 'HIT', 'X-Source': 'CAGED-Consolidated' },
+      response: {
+        codigoIbge: '3550308',
+        codigoCbo: '225125',
+        remuneracaoMedia: 7715.0,
+        tetoSalarial: 11572.5,
+        pisoSalarial: 5400.5,
+        fonte: 'Novo CAGED/PDET',
+        periodoReferencia: '2026-04',
+      },
+    },
+    {
       title: 'Health Score B2B (Dossiê de Onboarding por CNPJ)',
       method: 'GET',
       path: '/api/v1/insights/health-score/{cnpj}',
@@ -1353,6 +1588,33 @@ export const endpoints: Record<string, Endpoint[]> = {
     },
   ],
   operacional: [
+    {
+      title: 'SINE - Vagas de Emprego',
+      method: 'GET',
+      path: '/api/v1/operacional/sine/vagas',
+      strategy: 'SINE API + RAC',
+      cache: 'Soft: 1h / Hard: 6h',
+      providers: ['SINE/MTE'],
+      badges: [{ label: 'Fonte Oficial SINE/MTE', tone: 'official' }],
+      description:
+        'Consome as vagas ativas do painel do SINE (MTE) filtradas pelo município e ocupação. Engine de resiliência protegida por RAC para garantir disponibilidade mesmo sob instabilidade do serviço governamental.',
+      params: [
+        {
+          name: 'ibge',
+          type: 'string',
+          description: 'Código IBGE (7 dígitos).',
+        },
+        { name: 'cbo', type: 'string', description: 'Código CBO (6 dígitos).' },
+      ],
+      headers: { 'X-Cache': 'REVALIDATED', 'X-Source': 'MTE-API' },
+      response: {
+        codigoIbge: '3550308',
+        codigoCbo: '225125',
+        vagasDisponiveis: 5,
+        fonte: 'SINE/MTE',
+        ultimaAtualizacao: '2026-05-12T17:20:12.365',
+      },
+    },
     {
       title: 'Feriados (Nac/Est)',
       method: 'GET',
@@ -1863,6 +2125,34 @@ export const endpoints: Record<string, Endpoint[]> = {
     },
   ],
   licitacoes: [
+    {
+      title: 'Custos - Valor Homem/Hora',
+      method: 'GET',
+      path: '/api/v1/licitacoes/custos-mao-de-obra',
+      strategy: 'Mineração Interna + Cache',
+      cache: 'Soft: 24h / Hard: 7d',
+      providers: ['PNCP/ComprasNet Data'],
+      badges: [{ label: 'Fonte PNCP/ComprasNet', tone: 'official' }],
+      description:
+        'Extrai a média de valor homem/hora homologado em certames recentes. A engine de mineração interna analisa contratos do PNCP e ComprasNet para prover benchmarks de custos para novas licitações.',
+      params: [
+        {
+          name: 'ibge',
+          type: 'string',
+          description: 'Código IBGE (7 dígitos).',
+        },
+        { name: 'cbo', type: 'string', description: 'Código CBO (6 dígitos).' },
+      ],
+      headers: { 'X-Cache': 'HIT', 'X-Source': 'Internal-Mining' },
+      response: {
+        codigoIbge: '3550308',
+        codigoCbo: '225125',
+        valorHomemHoraMedio: 90.0,
+        valorHomemHoraMaximo: 126.0,
+        dataReferencia: '2026-05',
+        fonte: 'PNCP/ComprasNet',
+      },
+    },
     {
       title: 'Licitações Ativas (Agregação Unificada)',
       method: 'GET',
