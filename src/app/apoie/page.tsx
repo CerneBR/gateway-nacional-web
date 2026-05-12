@@ -1,24 +1,24 @@
-"use client";
+'use client';
 
-import React from "react";
-import { motion } from "framer-motion";
-import { 
-  Coffee, 
-  Star, 
-  GitPullRequest, 
-  ArrowRight, 
+import React from 'react';
+import { motion } from 'framer-motion';
+import {
+  Coffee,
+  Star,
+  GitPullRequest,
+  ArrowRight,
   Heart,
-  Copy
-} from "lucide-react";
-import { Github } from "@/components/icons/Github";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+  Copy,
+} from 'lucide-react';
+import { Github } from '@/components/icons/Github';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 
 export default function ApoiePage() {
-  const pixKey = "ffbf871f-5d47-4337-b069-856ef619a4d9";
-  const githubUrl = "https://github.com/Jovinull/gateway-nacional";
+  const pixKey = 'ffbf871f-5d47-4337-b069-856ef619a4d9';
+  const githubUrl = 'https://github.com/Jovinull/gateway-nacional';
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(pixKey);
@@ -26,80 +26,102 @@ export default function ApoiePage() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-background bg-grid selection:bg-primary/30 pt-32 pb-24 px-4 overflow-x-hidden">
-      <div className="fixed inset-0 bg-noise z-50 pointer-events-none" />
-      
-      <div className="container mx-auto max-w-5xl relative z-10">
-        <header className="text-center mb-20">
+    <div className="bg-background bg-grid selection:bg-primary/30 flex min-h-screen flex-col overflow-x-hidden px-4 pt-32 pb-24">
+      <div className="bg-noise pointer-events-none fixed inset-0 z-50" />
+
+      <div className="relative z-10 container mx-auto max-w-5xl">
+        <header className="mb-20 text-center">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
           >
-            <Badge variant="outline" className="mb-6 border-primary/20 text-primary bg-primary/5 px-4 py-1 rounded-full text-xs font-mono uppercase tracking-widest">
+            <Badge
+              variant="outline"
+              className="border-primary/20 text-primary bg-primary/5 mb-6 rounded-full px-4 py-1 font-mono text-xs tracking-widest uppercase"
+            >
               Open Source Initiative
             </Badge>
-            <h1 className="text-4xl sm:text-6xl md:text-7xl font-bold tracking-tighter mb-8 bg-clip-text text-transparent bg-gradient-to-b from-white to-white/40 leading-[1.1]">
+            <h1 className="mb-8 bg-gradient-to-b from-white to-white/40 bg-clip-text text-4xl leading-[1.1] font-bold tracking-tighter text-transparent sm:text-6xl md:text-7xl">
               100% Free. <br />
               <span className="text-primary text-glow">100% Open Source.</span>
             </h1>
-            <p className="text-lg sm:text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed">
-              O Cerne é e sempre será gratuito para self-host. Mas se este gateway está salvando o tempo (e os recursos) da sua infraestrutura, considere apoiar um dev cabeçudo do nordeste a manter o projeto vivo!
+            <p className="text-muted-foreground mx-auto max-w-3xl text-lg leading-relaxed sm:text-xl">
+              O Cerne é e sempre será gratuito para self-host. Mas se este
+              gateway está salvando o tempo (e os recursos) da sua
+              infraestrutura, considere apoiar um dev cabeçudo do nordeste a
+              manter o projeto vivo!
             </p>
           </motion.div>
         </header>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-8">
           {/* Card 1: O Cafezinho */}
-          <Card className="bg-[#0a0a0a] border-white/5 hover:border-primary/20 transition-all group">
+          <Card className="hover:border-primary/20 group border-white/5 bg-[#0a0a0a] transition-all">
             <CardHeader className="p-8 pb-0">
-              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-6 group-hover:scale-110 transition-transform">
-                <Coffee className="w-6 h-6" />
+              <div className="bg-primary/10 text-primary mb-6 flex h-12 w-12 items-center justify-center rounded-2xl transition-transform group-hover:scale-110">
+                <Coffee className="h-6 w-6" />
               </div>
-              <CardTitle className="text-2xl font-bold tracking-tight">O Cafezinho</CardTitle>
+              <CardTitle className="text-2xl font-bold tracking-tight">
+                O Cafezinho
+              </CardTitle>
             </CardHeader>
-            <CardContent className="p-8 pt-4 flex flex-col justify-between h-[300px]">
+            <CardContent className="flex h-[300px] flex-col justify-between p-8 pt-4">
               <p className="text-muted-foreground text-sm leading-relaxed">
-                Apoio financeiro direto para manter os servidores, pagar os energéticos e garantir que as atualizações não parem. Qualquer valor é um incentivo gigante.
+                Apoio financeiro direto para manter os servidores, pagar os
+                energéticos e garantir que as atualizações não parem. Qualquer
+                valor é um incentivo gigante.
               </p>
-              
+
               <div className="mt-8 space-y-4">
-                <div className="p-4 rounded-xl bg-black border border-white/10 flex items-center justify-between">
-                  <code className="text-xs font-mono text-primary truncate mr-2">{pixKey}</code>
-                  <Button size="icon-xs" variant="ghost" onClick={copyToClipboard} className="hover:text-primary shrink-0">
-                    <Copy className="w-3 h-3" />
+                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black p-4">
+                  <code className="text-primary mr-2 truncate font-mono text-xs">
+                    {pixKey}
+                  </code>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    onClick={copyToClipboard}
+                    className="hover:text-primary shrink-0"
+                  >
+                    <Copy className="h-3 w-3" />
                   </Button>
                 </div>
-                <Button className="w-full bg-primary text-black font-bold h-10 group/btn">
-                  Revelar QR Code <ArrowRight className="ml-2 w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+                <Button className="bg-primary group/btn h-10 w-full font-bold text-black">
+                  Revelar QR Code{' '}
+                  <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover/btn:translate-x-1" />
                 </Button>
               </div>
             </CardContent>
           </Card>
 
           {/* Card 2: O Hype */}
-          <Card className="bg-[#0a0a0a] border-white/5 hover:border-primary/20 transition-all group">
+          <Card className="hover:border-primary/20 group border-white/5 bg-[#0a0a0a] transition-all">
             <CardHeader className="p-8 pb-0">
-              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-6 group-hover:scale-110 transition-transform">
-                <Star className="w-6 h-6" />
+              <div className="bg-primary/10 text-primary mb-6 flex h-12 w-12 items-center justify-center rounded-2xl transition-transform group-hover:scale-110">
+                <Star className="h-6 w-6" />
               </div>
-              <CardTitle className="text-2xl font-bold tracking-tight">O Hype</CardTitle>
+              <CardTitle className="text-2xl font-bold tracking-tight">
+                O Hype
+              </CardTitle>
             </CardHeader>
-            <CardContent className="p-8 pt-4 flex flex-col justify-between h-[300px]">
+            <CardContent className="flex h-[300px] flex-col justify-between p-8 pt-4">
               <p className="text-muted-foreground text-sm leading-relaxed">
-                Grana tá curta? Sem problemas! Deixar uma estrela no nosso repositório ajuda o projeto a ganhar relevância nacional e atrai novos contribuidores.
+                Grana tá curta? Sem problemas! Deixar uma estrela no nosso
+                repositório ajuda o projeto a ganhar relevância nacional e atrai
+                novos contribuidores.
               </p>
-              
+
               <div className="mt-8">
-                <a 
-                  href={githubUrl} 
-                  target="_blank" 
+                <a
+                  href={githubUrl}
+                  target="_blank"
                   rel="noopener noreferrer"
                   className={cn(
-                    buttonVariants({ variant: "outline" }),
-                    "w-full border-primary/20 text-primary hover:bg-primary/10 font-bold h-12 flex items-center justify-center gap-2"
+                    buttonVariants({ variant: 'outline' }),
+                    'border-primary/20 text-primary hover:bg-primary/10 flex h-12 w-full items-center justify-center gap-2 font-bold'
                   )}
                 >
-                  <Github className="w-4 h-4" />
+                  <Github className="h-4 w-4" />
                   Dar Estrela no GitHub
                 </a>
               </div>
@@ -107,26 +129,29 @@ export default function ApoiePage() {
           </Card>
 
           {/* Card 3: A Mão na Massa */}
-          <Card className="bg-[#0a0a0a] border-white/5 hover:border-primary/20 transition-all group">
+          <Card className="hover:border-primary/20 group border-white/5 bg-[#0a0a0a] transition-all">
             <CardHeader className="p-8 pb-0">
-              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-6 group-hover:scale-110 transition-transform">
-                <GitPullRequest className="w-6 h-6" />
+              <div className="bg-primary/10 text-primary mb-6 flex h-12 w-12 items-center justify-center rounded-2xl transition-transform group-hover:scale-110">
+                <GitPullRequest className="h-6 w-6" />
               </div>
-              <CardTitle className="text-2xl font-bold tracking-tight">Mão na Massa</CardTitle>
+              <CardTitle className="text-2xl font-bold tracking-tight">
+                Mão na Massa
+              </CardTitle>
             </CardHeader>
-            <CardContent className="p-8 pt-4 flex flex-col justify-between h-[300px]">
+            <CardContent className="flex h-[300px] flex-col justify-between p-8 pt-4">
               <p className="text-muted-foreground text-sm leading-relaxed">
-                Encontrou um bug ou quer adicionar um fallback novo no back-end Spring Boot? O código é nosso. Abra uma issue ou mande seu PR!
+                Encontrou um bug ou quer adicionar um fallback novo no back-end
+                Spring Boot? O código é nosso. Abra uma issue ou mande seu PR!
               </p>
-              
+
               <div className="mt-8">
-                <a 
-                  href={`${githubUrl}/pulls`} 
-                  target="_blank" 
+                <a
+                  href={`${githubUrl}/pulls`}
+                  target="_blank"
                   rel="noopener noreferrer"
                   className={cn(
-                    buttonVariants({ variant: "outline" }),
-                    "w-full border-white/10 hover:bg-white/5 text-white font-bold h-12 flex items-center justify-center gap-2"
+                    buttonVariants({ variant: 'outline' }),
+                    'flex h-12 w-full items-center justify-center gap-2 border-white/10 font-bold text-white hover:bg-white/5'
                   )}
                 >
                   Contribuir com Código
@@ -137,8 +162,9 @@ export default function ApoiePage() {
         </div>
 
         <footer className="mt-32 text-center">
-          <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/[0.02] border border-white/5 text-sm text-muted-foreground">
-            Feito com <Heart className="w-4 h-4 text-red-500 fill-red-500" /> por devs para devs.
+          <div className="text-muted-foreground inline-flex items-center gap-2 rounded-full border border-white/5 bg-white/[0.02] px-6 py-3 text-sm">
+            Feito com <Heart className="h-4 w-4 fill-red-500 text-red-500" />{' '}
+            por devs para devs.
           </div>
         </footer>
       </div>

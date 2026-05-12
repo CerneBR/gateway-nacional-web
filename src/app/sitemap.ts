@@ -2,14 +2,9 @@ import { MetadataRoute } from 'next';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = 'http://cernebr.dev.br';
-  
+
   // In a real app, you might fetch dynamic routes here
-  const routes = [
-    '',
-    '/docs',
-    '/api',
-    '/sobre',
-  ].map((route) => ({
+  const routes = ['', '/docs', '/api', '/sobre'].map((route) => ({
     url: `${baseUrl}${route}`,
     lastModified: new Date(),
     changeFrequency: 'daily' as const,

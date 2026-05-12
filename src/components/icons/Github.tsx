@@ -1,4 +1,4 @@
-import React from "react";
+import React from 'react';
 
 export const Github = ({ className }: { className?: string }) => (
   <svg
