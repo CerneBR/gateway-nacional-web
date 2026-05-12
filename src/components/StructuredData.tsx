@@ -5,7 +5,8 @@ export default function StructuredData() {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
     name: 'Gateway Nacional',
-    description: 'A plataforma definitiva para integração de APIs e dados governamentais no Brasil com performance extrema.',
+    description:
+      'A plataforma definitiva para integração de APIs e dados governamentais no Brasil com performance extrema.',
     applicationCategory: 'UtilityApplication',
     operatingSystem: 'Web',
     offers: {
@@ -19,8 +20,8 @@ export default function StructuredData() {
       url: 'http://cernebr.dev.br/',
       logo: {
         '@type': 'ImageObject',
-        url: 'http://cernebr.dev.br/icon.png'
-      }
+        url: 'http://cernebr.dev.br/icon.png',
+      },
     },
     url: 'http://cernebr.dev.br/',
     image: 'http://cernebr.dev.br/og-image.png',
