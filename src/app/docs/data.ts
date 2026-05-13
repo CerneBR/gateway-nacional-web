@@ -110,6 +110,93 @@ export const endpoints: Record<string, Endpoint[]> = {
       },
     },
     {
+      title: 'CEP - Busca (Autocompletar por Endereço)',
+      method: 'GET',
+      path: '/api/v1/cep/busca',
+      strategy: 'Upstream Direto (ViaCEP)',
+      cache: 'None',
+      providers: ['ViaCEP'],
+      description:
+        'Consulta o ViaCEP buscando CEPs a partir do endereço textual informado (UF, cidade e logradouro). Retorna uma lista de candidatos — útil para autocompletar campos de endereço ou confirmar o CEP de uma rua antes de cadastrá-lo. O logradouro deve ter no mínimo 3 caracteres e o resultado é limitado a 50 registros pelo upstream.',
+      params: [
+        {
+          name: 'uf',
+          type: 'string',
+          description: 'Sigla da UF em caixa alta (ex: SP).',
+        },
+        {
+          name: 'cidade',
+          type: 'string',
+          description: 'Nome do município (mínimo 2 caracteres).',
+        },
+        {
+          name: 'logradouro',
+          type: 'string',
+          description: 'Nome do logradouro (mínimo 3 caracteres).',
+        },
+      ],
+      headers: {},
+      response: {
+        total: 1,
+        candidatos: [
+          {
+            cep: '01001-000',
+            logradouro: 'Praça da Sé',
+            complemento: 'lado ímpar',
+            bairro: 'Sé',
+            localidade: 'São Paulo',
+            uf: 'SP',
+            ibge: '3550308',
+            localizacao: null,
+          },
+        ],
+      },
+    },
+    {
+      title: 'CEP - Reverso (Geocodificação Reversa)',
+      method: 'GET',
+      path: '/api/v1/cep/reverso',
+      strategy: 'Upstream Direto (Nominatim OSM)',
+      cache: 'None',
+      providers: ['OpenStreetMap-Nominatim'],
+      badges: [{ label: 'Geocodificação Reversa', tone: 'info' }],
+      description:
+        'Realiza geocodificação reversa via Nominatim/OpenStreetMap: dado um par de coordenadas WGS84 (latitude e longitude), retorna o endereço brasileiro e o CEP correspondentes ao ponto. Caso de uso principal: o usuário clica num mapa (Leaflet, Google Maps, etc.) e a aplicação obtém o CEP sem que o usuário precise digitar nada. Se o ponto estiver em área sem CEP cadastrado, a lista virá vazia (total: 0).',
+      params: [
+        {
+          name: 'lat',
+          type: 'number',
+          description: 'Latitude WGS84 em graus decimais (ex: -23.5505).',
+        },
+        {
+          name: 'lon',
+          type: 'number',
+          description: 'Longitude WGS84 em graus decimais (ex: -46.6333).',
+        },
+      ],
+      headers: {},
+      response: {
+        total: 1,
+        candidatos: [
+          {
+            cep: '01001-000',
+            logradouro: 'Praça da Sé',
+            complemento: '',
+            bairro: 'Sé',
+            localidade: 'São Paulo',
+            uf: 'SP',
+            ibge: '3550308',
+            localizacao: {
+              latitude: -23.5505,
+              longitude: -46.6333,
+              precisao: 'EXATA',
+              fonte: 'OpenStreetMap-Nominatim',
+            },
+          },
+        ],
+      },
+    },
+    {
       title: 'CNPJ (Cadastro de Empresas)',
       method: 'GET',
       path: '/v1/cnpj/{cnpj}',
