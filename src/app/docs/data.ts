@@ -64,6 +64,152 @@ export interface Endpoint {
 export const endpoints: Record<string, Endpoint[]> = {
   cadastral: [
     {
+      title: 'CNDs Consolidadas (Trabalhista + FGTS + Federal)',
+      method: 'GET',
+      path: '/api/v1/cadastral/cnd/{cnpj}',
+      strategy: 'Busca Paralela O(1) + Degradação Graciosa no FGTS',
+      cache: 'Soft: 3h / Hard: 6h',
+      providers: [
+        'TST (API oculta certidao.tst.jus.br)',
+        'Caixa CRF-FGTS (ASP.NET WebForms)',
+        'PGFN/Receita Federal (Certidão Conjunta)',
+      ],
+      badges: [
+        { label: 'Habilitação em Licitações', tone: 'official' },
+        { label: 'Degradação Graciosa por Nó', tone: 'info' },
+      ],
+      description:
+        'Emite e valida em paralelo as TRÊS certidões negativas exigidas para habilitação em licitações e contratações públicas: CNDT do TST (Lei 12.440/2011), CRF do FGTS (Caixa Econômica) e Certidão Conjunta PGFN/Receita Federal (Portaria 1.751/2014). Engine roda os três clients simultaneamente via virtual threads em CompletableFuture.supplyAsync — p99 ≈ latência do nó mais lento (~1.6s), não a soma serial (~3.6s). Vantagens arquiteturais decisivas: (1) DEGRADAÇÃO GRACIOSA — se o nó Caixa devolver 503 (cenário recorrente em janelas de pico fiscal), a resposta NÃO quebra com 500: o sub-record fgts vem com status=INDISPONIVEL + motivo, e o cliente recebe trabalhista + federal úteis para tomar decisão parcial. Só quando os três nós caem simultaneamente o gateway lança 503 — não faz sentido devolver um envelope vazio. (2) PARSE ASP.NET VIEWSTATE VIA JSOUP — o portal Caixa Consulta Regularidade é WebForms puro, exige handshake com __VIEWSTATE/__EVENTVALIDATION; nosso FgtsCndClient faz GET inicial parseia os hiddens com Jsoup, captura cookies e replica o POST autenticado em ~1.2s (Selenium custaria ~3s + 250MB residentes). (3) API OCULTA DO TST — engenharia reversa do endpoint POST /certidao/emitir que o frontend React do tst.jus.br consome; resposta JSON estruturada, sem parsing HTML, latência consistente p50 ~800ms. (4) CIRCUIT BREAKERS DEDICADOS POR NÓ (tstCndCB, fgtsCndCB, federalCndCB) — falha de uma certidão não envenena as outras. Resposta carrega certidoesResolvidas (0–3) e degradado:boolean para sinalizar reprocessamento. Casos de uso: due diligence em M&A, habilitação automatizada em pregão eletrônico, score de risco de inadimplência tributária em concessão de crédito.',
+      params: [
+        {
+          name: 'cnpj',
+          type: 'string',
+          description:
+            'CNPJ com 14 dígitos numéricos, sem pontuação (sanitizado pela camada de validação).',
+        },
+      ],
+      headers: {
+        'X-Cache': 'HIT',
+        'X-CND-Resolved': '3/3',
+        'X-CND-Degraded': 'false',
+      },
+      response: {
+        cnpj: '00000000000191',
+        trabalhista: {
+          status: 'NEGATIVA',
+          dataEmissao: '2026-05-13',
+          dataValidade: '2026-11-09',
+          urlPdf:
+            'https://certidao.tst.jus.br/certidao/PDF/000000000019120260513.pdf',
+          numeroCertidao: '184523456/2026',
+          motivoIndisponibilidade: null,
+        },
+        fgts: {
+          status: 'INDISPONIVEL',
+          dataEmissao: null,
+          dataValidade: null,
+          urlPdf: null,
+          numeroCertidao: null,
+          motivoIndisponibilidade:
+            'FGTS indisponível — HttpServerErrorException: Caixa devolveu HTTP 503 — degradação graciosa acionada.',
+        },
+        federal: {
+          status: 'NEGATIVA',
+          dataEmissao: '2026-05-13',
+          dataValidade: '2026-11-09',
+          urlPdf:
+            'https://servicos.receita.fazenda.gov.br/Servicos/certidaointernet/PJ/Emitir/PDF.aspx?ID=A1B2C3D4',
+          numeroCertidao: 'A1B2.C3D4.E5F6.G7H8',
+          motivoIndisponibilidade: null,
+        },
+        certidoesResolvidas: 2,
+        degradado: true,
+      },
+    },
+    {
+      title: 'Sintegra / Inscrição Estadual (IE)',
+      method: 'GET',
+      path: '/api/v1/cadastral/sintegra/{cnpj}/{uf}',
+      strategy:
+        'Hedged Request com Empty-as-Failure (CCC/SVRS ‖ Agregador) + RAC',
+      cache: 'Soft: 2d / Hard: 7d',
+      providers: [
+        'CCC/SVRS (Cadastro Centralizado de Contribuintes — SEFAZ-RS)',
+        'Sintegra-Agregador (cobertura SP/MG/RJ + fallback nacional)',
+      ],
+      badges: [
+        { label: 'Cobertura Nacional via CCC + Agregador', tone: 'official' },
+        { label: 'Hedge Inteligente (Empty ≠ Vitória)', tone: 'info' },
+      ],
+      description:
+        'Inscrição estadual unificada via hedge entre o Cadastro Centralizado de Contribuintes do SVRS (consolida ~22 UFs sem CAPTCHA severo) e um agregador aberto que cobre SP/MG/RJ — estados que mantêm portais próprios blindados. UF é opcional: rota /api/v1/cadastral/sintegra/{cnpj} varre nacionalmente, /api/v1/cadastral/sintegra/{cnpj}/{uf} faz o recorte direto (mais barato em quota). Decisão arquitetural não-óbvia — HEDGE COM "EMPTY-AS-FAILURE": o hedge clássico retorna o primeiro sucesso, mas se o CCC respondesse rapidamente com 404 para uma empresa de SP (UF que ele não cobre), enterraria o agregador que estaria a milissegundos de devolver o resultado real. Solução: cada provedor que devolve Optional.empty() é interceptado e re-lançado como falha transitória, fazendo o HedgedExecutor esperar pelo outro. Se AMBOS terminarem empty, o service distingue causa "EMPTY:" e devolve 404 (recurso inexistente) ao invés de 503 (indisponível) — preservando a semântica do GlobalExceptionHandler. Trade-off aceito: ambos provedores são sempre chamados em paralelo, pagando banda do agregador (caro) mesmo quando o CCC teria respondido sozinho — aceitável porque cada chamada Sintegra é cacheada por dias e o ganho de cobertura supera o custo bruto. Parser Jsoup ancorado em rótulos (não posição de coluna), tolerante a reordenação no portal SVRS. Casos de uso: validação cadastral fiscal antes de emissão de NF-e (rejeição em SEFAZ-destino), auditoria de cadeia de fornecedores, anti-fraude em onboarding B2B.',
+      params: [
+        {
+          name: 'cnpj',
+          type: 'string',
+          description: 'CNPJ com 14 dígitos numéricos, sem pontuação.',
+        },
+        {
+          name: 'uf',
+          type: 'string',
+          description:
+            'Sigla da Unidade Federativa (2 letras). OPCIONAL — quando omitida, varre todas as UFs cobertas. Caminho com UF é ~600ms p50 (CCC vence); sem UF, p95 sobe para ~1.4s (agregador domina).',
+        },
+      ],
+      headers: {
+        'X-Cache': 'HIT',
+        'X-Hedged-Winner': 'CCC-SVRS',
+        'X-Sintegra-Cobertura': 'CCC|Agregador',
+      },
+      response: {
+        cnpj: '07526557000100',
+        ie: '0732030210114',
+        uf: 'RS',
+        situacaoCadastral: 'ATIVA',
+        dataSituacao: '2019-04-15',
+        regimeApuracao: 'SIMPLES_NACIONAL',
+        fonte: 'CCC-SVRS',
+      },
+    },
+    {
+      title: 'Simples Nacional (Enquadramento + SIMEI)',
+      method: 'GET',
+      path: '/api/v1/cadastral/simples/{cnpj}',
+      strategy:
+        'Cascata Inteligente (Scraper Oficial → ReceitaWS) + Parse ViewState via Jsoup',
+      cache: 'Soft: 12h / Hard: 24h',
+      providers: [
+        'Receita Federal — Portal Consulta Optantes (scraper JSF/ViewState)',
+        'ReceitaWS (fallback agregador com Simples/SIMEI no payload de CNPJ)',
+      ],
+      badges: [
+        { label: 'Histórico de Exclusões Exclusivo', tone: 'official' },
+        { label: 'Captcha-Aware Fallback', tone: 'info' },
+      ],
+      description:
+        'Resolve o enquadramento da PJ nos regimes Simples Nacional e SIMEI consultando o portal oficial Consulta Optantes da Receita Federal via engenharia reversa de JSF — captura cookies de sessão, parseia o input javax.faces.ViewState, monta o POST do form e extrai a tabela de resultado com Jsoup. Estratégia em CASCATA (não hedge): o provedor primário oficial carrega informação EXCLUSIVA que o fallback REST não devolve — data de exclusão do regime para empresas desenquadradas, dado decisivo para due diligence (M&A, abertura de crédito, análise de risco). Disparar os dois em paralelo faria o fallback ReceitaWS (~600ms) vencer sistematicamente sobre o scraper (~1.8s) e descartaríamos a informação rica. Captcha-Aware Fallback: o portal Consulta Optantes liga hCaptcha em janelas de pico (8h–18h dias úteis); ao detectar o marcador .h-captcha na resposta, o SimplesNacionalReceitaClient lança ResourceUnavailableException explicando o motivo e o SimplesNacionalService cascateia imediatamente para o SimplesNacionalFallbackClient, que reutiliza a integração ReceitaWS — agregador que já entrega os campos opcao_pelo_simples, data_opcao_pelo_simples, opcao_pelo_mei e data_opcao_pelo_mei no payload de CNPJ. Circuit Breakers dedicados (simplesReceitaCB + simplesFallbackCB) impedem que rate-limit do agregador (3 req/min no tier gratuito) ou downtime do portal contagiem o caminho crítico. Resposta carrega o campo fonte para auditoria de SLA — BI consegue medir quantos % do tráfego foi resolvido pelo oficial vs. fallback. Casos de uso: cálculo de tributos em emissor de NF-e (alíquota varia por enquadramento), validação de prerrogativa para licitações de ME/EPP, score de risco em concessão de crédito.',
+      params: [
+        {
+          name: 'cnpj',
+          type: 'string',
+          description: 'CNPJ com 14 dígitos numéricos, sem pontuação.',
+        },
+      ],
+      headers: {
+        'X-Cache': 'REVALIDATED',
+        'X-Fonte-Simples': 'ReceitaFederal-OptantesScraper',
+        'X-Captcha-Bypass': 'cascaded-to-fallback',
+      },
+      response: {
+        cnpj: '11222333000181',
+        optanteSimples: true,
+        dataOpcaoSimples: '2018-01-01',
+        optanteSimei: false,
+        dataOpcaoSimei: null,
+        fonte: 'ReceitaFederal-OptantesScraper',
+      },
+    },
+    {
       title: 'CEP (Endereçamento + Geocodificação)',
       method: 'GET',
       path: '/api/v1/cep/{cep}',
@@ -459,6 +605,25 @@ export const endpoints: Record<string, Endpoint[]> = {
   ],
   financeiro: [
     {
+      title: 'Taxas & Indicadores (Bulk)',
+      method: 'GET',
+      path: '/api/v1/taxas',
+      strategy: 'Hedged Request Parallel Array',
+      cache: 'Hard: 1h',
+      providers: ['BrasilAPI', 'BCB SGS', 'HG Brasil'],
+      description:
+        'Retorna a coleção global de taxas disponíveis (CDI, SELIC, IPCA, etc.). O motor executa hedges paralelos por taxa com HedgedExecutor e retorna o array completo. Garantia de paridade com a API legada, mantendo fallback de provedores.',
+      params: [],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          nome: 'CDI',
+          valor: 0.0534,
+          dataReferencia: '2026-05-12',
+        },
+      ],
+    },
+    {
       title: 'Taxas & Indicadores',
       method: 'GET',
       path: '/v1/financeiro/taxas/{sigla}',
@@ -801,6 +966,56 @@ export const endpoints: Record<string, Endpoint[]> = {
   ],
   veicular: [
     {
+      title: 'FIPE - Todas as Marcas',
+      method: 'GET',
+      path: '/api/v1/fipe/marcas',
+      strategy: 'Sequential Fallback',
+      cache: 'Hard: 15d',
+      providers: ['FIPE (Oficial)', 'BrasilAPI'],
+      description:
+        'Catálogo consolidado de marcas/montadoras de todos os tipos de veículo (carros, motos e caminhões) em um único array ordenado numericamente.',
+      params: [],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          nome: 'Acura',
+          valor: '1',
+        },
+      ],
+    },
+    {
+      title: 'FIPE - Histórico Anual',
+      method: 'GET',
+      path: '/api/v1/fipe/preco/historico/{codigoFipe}',
+      strategy: 'Cascata (BrasilAPI Primária)',
+      cache: 'Hard: 15d',
+      providers: ['BrasilAPI'],
+      description:
+        'Histórico completo de preços, retornando todas as combinações de ano-modelo e tipo de combustível presentes na tabela atual para o código selecionado.',
+      params: [
+        {
+          name: 'codigoFipe',
+          type: 'string',
+          description: 'Código FIPE no formato 000000-0',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          valor: 'R$ 45.900,00',
+          marca: 'Fiat',
+          modelo: 'Palio 1.0',
+          anoModelo: 2011,
+          combustivel: 'Gasolina',
+          codigoFipe: '001146-0',
+          mesReferencia: 'maio de 2026',
+          tipoVeiculo: 1,
+          siglaCombustivel: 'G',
+          dataConsulta: 'terça-feira, 12 de maio de 2026',
+        },
+      ],
+    },
+    {
       title: 'Placa (Identificação)',
       method: 'GET',
       path: '/api/v1/placa/{placa}',
@@ -955,6 +1170,36 @@ export const endpoints: Record<string, Endpoint[]> = {
     },
   ],
   fiscal: [
+    {
+      title: 'NCM - Catálogo Global e Busca',
+      method: 'GET',
+      path: '/api/v1/fiscal/ncm',
+      strategy: 'Cascata (Siscomex → BrasilAPI)',
+      cache: 'Soft: 7d',
+      providers: ['Siscomex (Oficial)', 'BrasilAPI'],
+      description:
+        'Quando acessado sem parâmetros, serve um dump integral dos ~15.156 registros da tabela NCM oficial do Siscomex. Permite busca textual via query parameter. Usa o BrasilAPI como rede de segurança caso o Portal Único fique fora do ar.',
+      params: [
+        {
+          name: 'descricao',
+          type: 'string',
+          description:
+            'Opcional. Texto parcial para busca na descrição do NCM.',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          codigo: '01012100',
+          descricao: 'Cavalos reprodutores de raça pura',
+          data_inicio: '2022-04-01',
+          data_fim: '9999-12-31',
+          tipo_ato: 'Res Camex',
+          numero_ato: '000272',
+          ano_ato: '2021',
+        },
+      ],
+    },
     {
       title: 'eSocial - Risco Ocupacional (Tabela 27)',
       method: 'GET',
@@ -1196,15 +1441,399 @@ export const endpoints: Record<string, Endpoint[]> = {
       },
     },
     {
-      title: 'SIGTAP - Auditoria de Procedimento',
+      title: 'SIGTAP — Status do Motor (Self-Host)',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/status',
+      strategy: 'Always-On Health Probe (não exige cron)',
+      cache: 'None',
+      providers: ['SQLite Embarcado'],
+      badges: [
+        { label: 'Self-Host Aware', tone: 'info' },
+        { label: 'Cron Flag-Gated (exceto /status)', tone: 'official' },
+      ],
+      description:
+        '⚠️ ATIVAÇÃO DO MÓDULO SIGTAP — Todo o subsistema SIGTAP é OPT-IN via a variável de ambiente GATEWAY_SIGTAP_CRON_ENABLED (default: false). Quando essa flag está em false, o gateway NÃO cria o arquivo data/sigtap.db, NÃO instancia DataSource/JdbcTemplate, NÃO executa DDL, NÃO agenda jobs e NÃO carrega o fixture embarcado — o boot permanece zero-cost. Apenas esta rota /status responde mesmo com o módulo desligado, justamente para o operador validar a configuração antes de habilitar. Para ligar permanentemente: defina GATEWAY_SIGTAP_CRON_ENABLED=true no ambiente e reinicie o gateway; o cron de madrugada (03h por default, ajustável em GATEWAY_SIGTAP_CRON) faz a primeira ingestão do DataSUS e o fixture embarcado de 5 procedimentos é carregado imediatamente como base operacional inicial.',
+      params: [],
+      headers: { 'X-Cache': 'BYPASS' },
+      response: {
+        competenciaAtiva: '202605',
+        promovidaEm: '2026-05-13T03:14:00Z',
+        etlEmAndamento: false,
+        cronHabilitado: true,
+        cronExpressao: '0 0 3 * * *',
+        fonte: 'ftp://ftp2.datasus.gov.br/.../TabelaUnificada_202605_v1.zip',
+      },
+    },
+    {
+      title: 'SIGTAP — Detalhe de Procedimento',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/procedimentos/{codigo}',
+      strategy: 'SQLite Lookup + RAC Borda',
+      cache: 'Hard: 30d / Soft: 7d',
+      providers: ['SQLite Embarcado', 'Redis (borda)'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'DataSUS Canônico', tone: 'official' },
+        { label: 'Blue-Green Madrugada', tone: 'info' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Esta rota só funciona com GATEWAY_SIGTAP_CRON_ENABLED=true — sem a flag, o gateway responde 503 SIGTAP desativado, pois nenhum SQLite é criado e nenhum DDL é executado. Com a flag ligada: retorna o registro canônico SIGTAP do procedimento de 10 dígitos com valores SA/SH/SP, complexidade, restrições de sexo/idade, financiamento e taxonomia (grupo/subgrupo/forma de organização). Arquitetura "Blue-Green embarcada no SQLite na Madrugada": o cron noturno (03h por default, configurável em GATEWAY_SIGTAP_CRON) baixa o pacote mensal do DataSUS, escreve em um dataset_id STAGING e PROMOVE para ACTIVE em uma única transação atômica — leitores nunca enxergam estado parcial. Resposta cacheada em Redis 30d (hard) / 7d (soft) via RefreshAheadCache para poupar I/O no arquivo .db; cache é invalidado em massa quando uma nova competência é promovida.',
+      params: [
+        {
+          name: 'codigo',
+          type: 'string',
+          description:
+            'Código SIGTAP com exatamente 10 dígitos (ex: 0201010042).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT', 'X-Sigtap-Competencia': '202605' },
+      response: {
+        codigo: '0201010042',
+        nome: 'BIOPSIA DE BOCA',
+        complexidade: 'MEDIA',
+        sexo: 'AMBOS',
+        idadeMinimaDias: 0,
+        idadeMaximaDias: 36500,
+        quantidadeMaxima: 1,
+        tipoFinanciamento: 'MAC',
+        valorSa: 12.43,
+        valorSh: 0.0,
+        valorSp: 4.17,
+        valorTotal: 16.6,
+        grupoCodigo: '02',
+        subgrupoCodigo: '0201',
+        formaOrganizacaoCodigo: '020101',
+        competencia: '202605',
+      },
+    },
+    {
+      title: 'SIGTAP — Busca Textual de Procedimentos',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/procedimentos',
+      strategy: 'SQLite LIKE + Índice por Nome + RAC',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Index Nome + Prefixo Código', tone: 'info' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true — sem a flag o data/sigtap.db não existe e a rota devolve 503. Com o módulo habilitado: busca textual otimizada por nome (substring case-insensitive) ou prefixo de código. Aproveita o índice ix_proc_ds_nome do SQLite, ordenando alfabeticamente, com limite default de 100 e teto rígido de 500 resultados para impedir scans agressivos. Cobertura ampla para autocompletes em sistemas de faturamento SUS.',
+      params: [
+        {
+          name: 'busca',
+          type: 'string',
+          description: 'Termo (substring do nome ou prefixo do código).',
+        },
+        {
+          name: 'limit',
+          type: 'integer',
+          description: 'Limite 1..500. Default 100.',
+        },
+      ],
+      headers: { 'X-Cache': 'REVALIDATED' },
+      response: [
+        {
+          codigo: '0301010072',
+          nome: 'ATENDIMENTO MEDICO EM ATENCAO BASICA',
+          complexidade: 'ATENCAO_BASICA',
+          tipoFinanciamento: 'PAB',
+          valorSa: 10.0,
+          valorSh: 0.0,
+          valorSp: 0.0,
+          valorTotal: 10.0,
+          grupoCodigo: '03',
+          competencia: '202605',
+        },
+      ],
+    },
+    {
+      title: 'SIGTAP — CBO × Procedimentos (Faturamento Permitido)',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/cbo/{codigoCbo}/procedimentos',
+      strategy: 'Index Reverso CBO + Join Procedimento',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Anti-Glosa CBO/Procedimento', tone: 'official' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true para inicializar o SQLite. Com o módulo ativo: retorna todos os procedimentos que o CBO informado está autorizado a faturar na competência ativa. Aproveita o índice reverso ix_pcbo_ds_cbo na junção sigtap_procedimento_cbo. Decisivo para construção de painéis de produção autorizada por categoria profissional (médico, enfermeiro, fonoaudiólogo) e para regras antifraude de faturamento SUS.',
+      params: [
+        {
+          name: 'codigoCbo',
+          type: 'string',
+          description: 'CBO de 6 dígitos (ex: 225125 = Médico Clínico).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          codigo: '0201010042',
+          nome: 'BIOPSIA DE BOCA',
+          valorTotal: 16.6,
+          grupoCodigo: '02',
+          competencia: '202605',
+        },
+        {
+          codigo: '0301010072',
+          nome: 'ATENDIMENTO MEDICO EM ATENCAO BASICA',
+          valorTotal: 10.0,
+          grupoCodigo: '03',
+          competencia: '202605',
+        },
+        {
+          codigo: '0401010104',
+          nome: 'EXCISAO E SUTURA DE LESAO NA PELE',
+          valorTotal: 41.69,
+          grupoCodigo: '04',
+          competencia: '202605',
+        },
+      ],
+    },
+    {
+      title: 'SIGTAP — Procedimento × CBOs (Quem Pode Faturar)',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/procedimentos/{codigo}/cbo',
+      strategy: 'Junction Lookup + Map Nome CBO',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Via Inversa Autoritativa', tone: 'official' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true — sem a flag o data/sigtap.db nunca é criado e o gateway devolve 503 SIGTAP desativado. Habilitado: via inversa do cruzamento CBO/Procedimento — dado um procedimento, devolve a lista oficial de CBOs habilitados pelo SIGTAP a faturá-lo. Útil para validação prévia de equipe mínima em habilitações de novos serviços e para regras de roteamento de demanda interna em redes APS.',
+      params: [
+        {
+          name: 'codigo',
+          type: 'string',
+          description: 'Procedimento SIGTAP (10 dígitos).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        { codigo: '223293', nome: 'MEDICO DE FAMILIA E COMUNIDADE' },
+        { codigo: '225125', nome: 'MEDICO CLINICO' },
+        { codigo: '225170', nome: 'MEDICO PEDIATRA' },
+      ],
+    },
+    {
+      title: 'SIGTAP — CID-10 × Procedimentos (Cobertura por Diagnóstico)',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/cid/{codigoCid}/procedimentos',
+      strategy: 'Index ix_pcid_ds_cid + Join Procedimento',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Cruzamento Diagnóstico', tone: 'info' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true para o SQLite ser provisionado. Com o módulo ativo: procedimentos cobertos pelo SUS para um CID-10 específico, conforme as relações oficiais SIGTAP. Insumo crítico para protocolos clínicos automatizados e para construção de rotas terapêuticas em prontuários eletrônicos.',
+      params: [
+        {
+          name: 'codigoCid',
+          type: 'string',
+          description: 'CID-10 (3 a 7 caracteres, ex: I10, J45.0).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          codigo: '0301010072',
+          nome: 'ATENDIMENTO MEDICO EM ATENCAO BASICA',
+          valorTotal: 10.0,
+          competencia: '202605',
+        },
+        {
+          codigo: '0301010099',
+          nome: 'CONSULTA DE PROFISSIONAIS DE NIVEL SUPERIOR NA ATENCAO BASICA',
+          valorTotal: 6.3,
+          competencia: '202605',
+        },
+      ],
+    },
+    {
+      title: 'SIGTAP — Procedimento × CIDs Autorizados',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/procedimentos/{codigo}/cids',
+      strategy: 'Join Procedimento-CID com Flag Obrigatoriedade',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Prevenção de Glosa', tone: 'official' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true — sem a flag o arquivo data/sigtap.db não existe. Habilitado: CIDs autorizados pelo SIGTAP para o procedimento, incluindo a flag obrigatorio — quando true, o procedimento exige aquele CID específico para não ser glosado. Resposta cacheada para acelerar checks repetidos por motores de validação de produção (BPA-I / BPA-C).',
+      params: [
+        {
+          name: 'codigo',
+          type: 'string',
+          description: 'Procedimento SIGTAP (10 dígitos).',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          codigo: 'O09',
+          nome: 'Supervisao de gravidez de alto risco',
+          obrigatorio: true,
+        },
+      ],
+    },
+    {
+      title: 'SIGTAP — Ranking Financeiro (SA + SH + SP)',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/procedimentos/valores',
+      strategy: 'ORDER BY Soma Calculada + Filtro de Grupo',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Análise de Repasse', tone: 'info' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true. Com o módulo ativo: ordena os procedimentos por valor total (SA+SH+SP) na competência ativa, com filtro opcional por grupo de 2 dígitos (ex: 04 = cirúrgicos, 03 = clínicos). Use ordenar=maior_valor (default) para identificar os procedimentos mais lucrativos por categoria, ou ordenar=menor_valor para mapeamento de baixa remuneração. Insumo direto para análise de mix de produção em gestão hospitalar.',
+      params: [
+        {
+          name: 'grupo',
+          type: 'string',
+          description: 'Grupo SIGTAP de 2 dígitos (opcional).',
+        },
+        {
+          name: 'ordenar',
+          type: 'string',
+          description: 'maior_valor (default) | menor_valor.',
+        },
+        {
+          name: 'limit',
+          type: 'integer',
+          description: 'Limite 1..500. Default 50.',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          codigo: '0401010104',
+          nome: 'EXCISAO E SUTURA DE LESAO NA PELE',
+          grupoCodigo: '04',
+          valorSa: 31.27,
+          valorSh: 0.0,
+          valorSp: 10.42,
+          valorTotal: 41.69,
+        },
+        {
+          codigo: '0301010013',
+          nome: 'CONSULTA PRE-NATAL DE GESTACAO DE ALTO RISCO',
+          grupoCodigo: '03',
+          valorSa: 20.0,
+          valorSh: 0.0,
+          valorSp: 8.5,
+          valorTotal: 28.5,
+        },
+        {
+          codigo: '0201010042',
+          nome: 'BIOPSIA DE BOCA',
+          grupoCodigo: '02',
+          valorSa: 12.43,
+          valorSh: 0.0,
+          valorSp: 4.17,
+          valorTotal: 16.6,
+        },
+      ],
+    },
+    {
+      title: 'SIGTAP — Exportação JSON Denormalizada (Mês Atual)',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/exportacao/mes-atual',
+      strategy: 'Full-Table Dump JSON + Maps Auxiliares',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Substitui o Pacote Posicional', tone: 'official' },
+        { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
+      ],
+      description:
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true para que o data/sigtap.db esteja provisionado. Habilitado: dump completo da competência ativa em JSON mastigado — procedimentos com taxonomia embutida + mapas código→nome de CBO/CID + relacionamentos N:N por procedimento. Substitui o pacote posicional .txt de ~25MB do DataSUS por um documento JSON pronto para consumo, permitindo que clientes self-host baixem o formato simplificado em vez de sofrer com o layout original do governo. Ideal para sincronização noturna em ERPs hospitalares e geração de catálogos offline.',
+      params: [],
+      headers: { 'X-Cache': 'HIT', 'X-Sigtap-Competencia': '202605' },
+      response: {
+        competencia: '202605',
+        geradoEm: '2026-05-13T03:42:11Z',
+        totalProcedimentos: 5,
+        procedimentos: [
+          {
+            codigo: '0201010042',
+            nome: 'BIOPSIA DE BOCA',
+            valorTotal: 16.6,
+            competencia: '202605',
+          },
+        ],
+        cbos: {
+          '225125': 'MEDICO CLINICO',
+          '223293': 'MEDICO DE FAMILIA E COMUNIDADE',
+        },
+        cids: {
+          I10: 'Hipertensao essencial (primaria)',
+          O09: 'Supervisao de gravidez de alto risco',
+        },
+        procedimentoCbo: { '0301010072': ['223293', '225125', '225170'] },
+        procedimentoCid: { '0301010013': ['O09'] },
+      },
+    },
+    {
+      title: 'SIGTAP — Auditoria de Compatibilidade CBO/Procedimento',
       method: 'GET',
       path: '/api/v1/saude/sigtap/auditoria',
-      strategy: 'In-Memory SIGTAP Rules O(1)',
-      cache: 'None (In-Memory)',
-      providers: ['Tabela SIGTAP'],
-      badges: [{ label: 'Regras Oficiais SIGTAP/SUS', tone: 'official' }],
+      strategy: 'Join SQLite + Resposta Resiliente ao Self-Host',
+      cache: 'Hard: 30d',
+      providers: ['SQLite Embarcado'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+        isOptional: true,
+      },
+      badges: [
+        { label: 'Anti-Glosa em Tempo Real', tone: 'official' },
+        { label: 'Resposta Graceful Sem Flag', tone: 'info' },
+      ],
       description:
-        'Valida a compatibilidade regulatória entre CBO e o procedimento na tabela SIGTAP. Essencial para auditoria de faturamento SUS e controle de glosas. A malha de regras é carregada em memória para latência O(1).',
+        '⚠️ Comportamento dual: COM GATEWAY_SIGTAP_CRON_ENABLED=true, valida a compatibilidade contra a competência DataSUS vigente lendo do data/sigtap.db. SEM a flag (default false), responde 200 com compativel:null + fonte:"sigtap-desativado" — instruindo o consumidor a habilitar o módulo sem quebrar pipelines downstream. É a única rota de leitura que responde graciosamente com o módulo desligado; as demais retornam 503.',
       params: [
         {
           name: 'ibge',
@@ -1215,17 +1844,18 @@ export const endpoints: Record<string, Endpoint[]> = {
         {
           name: 'procedimento',
           type: 'string',
-          description: 'Código SIGTAP do procedimento (10 dígitos).',
+          description: 'Procedimento SIGTAP (10 dígitos).',
         },
       ],
-      headers: { 'X-Cache': 'HIT', 'X-Engine': 'SIGTAP-Rules-O(1)' },
+      headers: { 'X-Cache': 'HIT', 'X-Engine': 'SIGTAP-SQLite' },
       response: {
         codigoIbge: '3550308',
         codigoCbo: '225125',
         codigoSigtap: '0301010072',
         compativel: true,
-        justificativa: 'CBO Regulamentado para o procedimento',
-        fonte: 'Cache Local SIGTAP',
+        justificativa:
+          'CBO autorizado a faturar este procedimento na competência 202605',
+        fonte: 'SIGTAP-SQLite/202605',
       },
     },
     {
@@ -1593,6 +2223,72 @@ export const endpoints: Record<string, Endpoint[]> = {
   ],
   insights: [
     {
+      title: 'Dossiê Corporativo / KYB (Know Your Business)',
+      method: 'GET',
+      path: '/api/v1/insights/empresa/{cnpj}',
+      strategy: 'Agregação Multi-Módulo (CNPJ + Licitações + Simples + CGU)',
+      cache: 'Dinâmico (Herdado dos serviços internos)',
+      providers: [
+        'ReceitaWS',
+        'MinhaReceita',
+        'Portal Transparência',
+        'PNCP/BLL',
+      ],
+      badges: [{ label: 'High Value Insight', tone: 'official' }],
+      description:
+        'Consulta abrangente de Know Your Business. A partir do CNPJ, cruza dados cadastrais com histórico de vitórias em licitações, situação no Simples Nacional e verificação de restrições em listas da CGU (CEIS/CNEP). Ideal para análise de crédito, due diligence e homologação de fornecedores.',
+      params: [
+        {
+          name: 'cnpj',
+          type: 'string',
+          description: 'CNPJ numérico de 14 dígitos.',
+        },
+      ],
+      headers: { 'X-Cache': 'MISS' },
+      response: {
+        dadosCadastrais: {
+          cnpj: '00000000000191',
+          razao_social: 'BANCO DO BRASIL S.A.',
+          situacao: 'ATIVA',
+        },
+        simplesNacional: { optante: false, dataOpcao: null },
+        restricoesCgu: [],
+        licitacoesVencidas: [],
+      },
+    },
+    {
+      title: 'Raio-X Municipal (Painel Gestor)',
+      method: 'GET',
+      path: '/api/v1/insights/municipio/{codigo_ibge}',
+      strategy: 'Agregação Multi-Módulo (IBGE + Saúde + Finanças + Clima)',
+      cache: 'Dinâmico (Herdado dos serviços internos)',
+      providers: ['IBGE', 'SISAB', 'FNS', 'CPTEC/INPE'],
+      badges: [{ label: 'Dashboard Ready', tone: 'official' }],
+      description:
+        'Painel completo sobre o município. Cruza dados demográficos do IBGE, indicadores do Previne Brasil / Termômetro APS, repasses financeiros do Fundo Nacional de Saúde (FNS) e previsão meteorológica atualizada do CPTEC. Entrega todos os insumos para um dashboard de gestão municipal em uma única chamada.',
+      params: [
+        {
+          name: 'codigo_ibge',
+          type: 'string',
+          description: 'Código IBGE de 7 dígitos do município.',
+        },
+      ],
+      headers: { 'X-Cache': 'MISS' },
+      response: {
+        dadosDemograficos: {
+          nome: 'SÃO PAULO',
+          codigo_ibge: '3550308',
+        },
+        saudeAps: { isf: 8.5 },
+        repassesFns: [{ valor: 1500000.0, dataMes: '202302' }],
+        clima: {
+          cidade: 'São Paulo',
+          estado: 'SP',
+          previsoes: [],
+        },
+      },
+    },
+    {
       title: 'Inteligência Trabalhista - Remuneração',
       method: 'GET',
       path: '/api/v1/insights/trabalhista/remuneracao',
@@ -1675,6 +2371,25 @@ export const endpoints: Record<string, Endpoint[]> = {
     },
   ],
   operacional: [
+    {
+      title: 'CPTEC - Cidades (Catálogo Completo)',
+      method: 'GET',
+      path: '/api/v1/operacional/cptec/cidades',
+      strategy: 'Parallel Letter Sweep',
+      cache: 'Hard: 24h',
+      providers: ['CPTEC/INPE (Oficial)', 'BrasilAPI'],
+      description:
+        'Catálogo global de cidades suportadas para consultas meteorológicas. Como o INPE não expõe uma rota irrestrita, o Gateway Nacional processa um sweep a-z assíncrono para mapear e deduplicar toda a base de IDs e Cidades do CPTEC (~5k itens).',
+      params: [],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          nome: 'São Benedito',
+          estado: 'CE',
+          id: 4750,
+        },
+      ],
+    },
     {
       title: 'SINE - Vagas de Emprego',
       method: 'GET',
