@@ -1206,11 +1206,13 @@ export const endpoints: Record<string, Endpoint[]> = {
       title: 'Avaliação (Market Score)',
       method: 'GET',
       path: '/api/v1/avaliacao/placa/{placa}?uf={uf}&cidade={cidade}',
-      strategy: 'Parallel Scrapers + Composite + Roteamento Geográfico',
-      cache: 'Hard: 24h — isolado por uf/cidade',
-      providers: ['WDApi', 'OLX', 'MobiAuto'],
+      strategy:
+        'Tríade Automotiva — FIPE + Mercado Regionalizado + KBB Lojista',
+      cache:
+        'Hard: 24h (mercado) — isolado por uf/cidade · KBB: Soft 7d / Hard 10d (RAC)',
+      providers: ['WDApi', 'OLX', 'MobiAuto', 'KBB'],
       description:
-        'Dossiê completo: Placa + FIPE + Preços Reais de Mercado (Scraping paralelo). Informe uf/cidade para regionalizar a amostragem — cada marketplace reescreve a URL alvo no seu próprio padrão (OLX usa subdomínio de estado, MobiAuto usa query params). Sem uf, a busca degrada graciosamente para o escopo nacional.',
+        'Dossiê completo cruzando quatro fontes em uma única chamada: identificação por Placa (cascata WDApi → Keplaca → PlacaFipe), referência **FIPE** (cascata FIPE-Oficial → BrasilAPI → Parallelum), **Mercado real regionalizado** (scraping paralelo OLX/MobiAuto com recorte uf/cidade) e **Avaliação Técnica KBB** (bandas Lojista vs. Particular extraídas do portal kbb.com.br via FlareSolverr). **Engine de Resiliência:** o orquestrador dispara FIPE, fan-out de mercado e KBB concorrentemente em Virtual Threads (Project Loom / JEP 444) — o wall-time da rota tracks `max(fipe, scrapers, kbb)`, não a soma. Cada provedor tem Circuit Breaker isolado: falha do KBB não polui a saúde percebida da FIPE-Oficial mesmo compartilhando o mesmo sidecar FlareSolverr. **KBB embutido:** o campo `avaliacaoKbb` traz precoTrocaLojista (canal `/preco-de-troca/`) e precoParticular (canal `/preco-de-particular/`) coletados em paralelo dentro do próprio client KBB, mais multiplicadores por estado de conservação (EXCELENTE/BOM/REGULAR) e quilometragem-base estimada. **Roteamento geográfico:** informe uf/cidade para regionalizar a raspagem de mercado — cada marketplace reescreve a URL alvo no seu próprio padrão (OLX usa subdomínio de estado, MobiAuto usa query params). Sem uf, a busca degrada graciosamente para o escopo nacional. **Indisponibilidade graciosa:** quando KBB não tem mapeamento para o veículo, o DTO chega com `disponivel: false` e mensagem explicativa — nunca 500.',
       params: [
         { name: 'placa', type: 'string', description: 'Placa do veículo.' },
         {
@@ -1233,6 +1235,8 @@ export const endpoints: Record<string, Endpoint[]> = {
       ],
       headers: {
         'X-Scraper-Status': 'Degraded',
+        'X-Kbb-Disponivel': 'true',
+        'X-Kbb-Cache': 'HIT-soft',
         ETag: '"043477f8e15f9b9748be498440f08bc08"',
         'Cache-Key': 'avaliacao::{placa}::{uf}::{cidade}',
       },
@@ -1259,6 +1263,91 @@ export const endpoints: Record<string, Endpoint[]> = {
           ],
         },
         scoreAvaliacao: 'Abaixo da FIPE',
+        avaliacaoKbb: {
+          fipeCodeReferencia: '005340-0',
+          precoTrocaLojista: { minimo: 22150.0, maximo: 23900.0 },
+          precoParticular: { minimo: 25450.5, maximo: 27300.75 },
+          variacaoConservacao: { excelente: 1.0, bom: 0.95, regular: 0.87 },
+          quilometragemBaseEstimada: 150000,
+          disponivel: true,
+          urlReferencia:
+            'https://kbb.com.br/se/2015/carro/volkswagen/gol/1-0-flex/3217/preco-de-particular/',
+          mensagem: '',
+        },
+      },
+    },
+    {
+      title: 'Avaliação Técnica KBB (Lojista vs. Particular)',
+      method: 'GET',
+      path: '/api/v1/avaliacao/manual?marca={marca}&modelo={modelo}&ano={ano}&codigoFipe={codigoFipe}',
+      strategy:
+        'Parse JSON Next.js (vehiclePrices) + Fan-out de Canais + RefreshAheadCache',
+      cache: 'Soft: 7d / Hard: 10d (RAC kbbAvaliacao)',
+      providers: [
+        'KBB (FlareSolverr + Jsoup + Next.js __next_f flight parser)',
+      ],
+      badges: [
+        { label: 'Engine Forense KBB', tone: 'official' },
+        { label: 'Fan-out de Canais em Virtual Threads', tone: 'info' },
+      ],
+      description:
+        'Avaliação Técnica granular do portal **Kelley Blue Book Brasil** (kbb.com.br), extraída em tempo real via FlareSolverr — o sidecar resolve o desafio Cloudflare com Chromium headless e devolve o HTML pós-resolução, a partir daí o parse é Jsoup puro. **Estrutura do KBB:** o portal é uma aplicação Next.js (App Router); os preços não são renderizados como texto BRL no DOM — vivem em um blob JSON embutido em scripts `self.__next_f.push([...])` que o cliente hidrata progressivamente. O campo central é `vehiclePrices` com `KbbId`, `priceType`, `suggestedPrice`, `kbbPrice`, `priceRangeStart`, `priceRangeEnd`. **Fan-out de canais:** o KBB serve cada canal (preço de loja, troca, particular) numa URL distinta, cada uma carregando apenas o seu próprio canal. O client dispara as duas URLs alvo (`/preco-de-troca/` + `/preco-de-particular/`) em paralelo dentro de um VirtualThreadPerTaskExecutor interno — wall-time tracks `max(troca, particular)`, não a soma. **Delta financeiro Lojista vs. Particular:** o consumidor recebe ambas faixas min/max para decidir o canal de liquidação. O spread entre `precoParticular.maximo` e `precoTrocaLojista.maximo` é exatamente o valor que o vendedor captura optando por venda direta entre PFs ao invés de aceitar uma proposta de troca em concessionária — informação central que essa rota existe para expor. **Multiplicadores por conservação:** o KBB aplica os fatores EXCELENTE/BOM/REGULAR client-side sobre `suggestedPrice`; o gateway materializa os valores padrão KBB (1.00/0.95/0.87) configuráveis via env para casos onde a empresa adote política diferente. **Indisponibilidade graciosa:** quando o KBB não tem mapeamento para o {fipeCode, ano}, o DTO chega com `disponivel: false`, `precoTrocaLojista`/`precoParticular` `null` e `mensagem` explicativa — nunca 500. O Circuit Breaker `kbbScraperCB` é isolado dos scrapers de marketplace porque compartilha o mesmo FlareSolverr da FIPE-Oficial: uma onda de bloqueio Cloudflare degrada o KBB primeiro, manter o CB próprio evita poluir a saúde percebida da FIPE. **Cache:** RefreshAheadCache com chave `kbb::{codigoFipe}::{anoModelo}` — soft-TTL 7d dispara refresh em background, hard-TTL 10d absorve o ciclo semanal de atualização da tabela KBB sem servir snapshots arqueológicos. Casos de uso: precificação de anúncios em portais classificados, calibração de oferta de troca em concessionárias, motor de avaliação para seguradoras de garantia estendida.',
+      params: [
+        {
+          name: 'marca',
+          type: 'string',
+          description:
+            'Marca livre — slugificada para compor a URL alvo (ex: "Volkswagen" → "volkswagen").',
+        },
+        {
+          name: 'modelo',
+          type: 'string',
+          description:
+            'Modelo / versão — slugificado para compor a URL alvo (ex: "Gol 1.0 Flex" → "gol-1-0-flex").',
+        },
+        {
+          name: 'ano',
+          type: 'integer',
+          description:
+            'Ano modelo (4 dígitos). Usado para construir a URL e calcular a quilometragem-base estimada (15.000 km × idade quando o portal não publica explicitamente).',
+        },
+        {
+          name: 'codigoFipe',
+          type: 'string',
+          description:
+            'Código FIPE no padrão `000000-0`. Obrigatório para a Avaliação KBB — usado como chave de cache RAC; quando ausente, o DTO chega com `disponivel: false` e mensagem explicativa.',
+        },
+      ],
+      headers: {
+        'X-Kbb-Disponivel': 'true',
+        'X-Kbb-Canal-Troca': 'priceType=2',
+        'X-Kbb-Canal-Particular': 'priceType=4',
+        'X-Kbb-Cache': 'HIT-soft',
+        'X-Kbb-Cache-Key': 'kbb::005340-0::2011',
+        'X-Kbb-Spread-Particular-Lojista': 'R$ 6.292,43',
+        'X-Cb-Status': 'CLOSED',
+        ETag: '"kbb-005340-0-2011-v3"',
+      },
+      response: {
+        fipeCodeReferencia: '005340-0',
+        precoTrocaLojista: {
+          minimo: 29379.83,
+          maximo: 32970.31,
+        },
+        precoParticular: {
+          minimo: 36531.86,
+          maximo: 39262.74,
+        },
+        variacaoConservacao: {
+          EXCELENTE: 1.0,
+          BOM: 0.95,
+          REGULAR: 0.87,
+        },
+        quilometragemBaseEstimada: 160485,
+        disponivel: true,
+        urlReferencia:
+          'https://kbb.com.br/se/2011/picape/volkswagen/saveiro/ce-g5-1-6-8v-flex/1294/preco-de-particular/',
+        mensagem: '',
       },
     },
     {
@@ -1393,6 +1482,17 @@ export const endpoints: Record<string, Endpoint[]> = {
           ],
         },
         scoreAvaliacao: 'Em linha com a FIPE',
+        avaliacaoKbb: {
+          fipeCodeReferencia: '005340-0',
+          precoTrocaLojista: { minimo: 41200.0, maximo: 44800.0 },
+          precoParticular: { minimo: 47500.0, maximo: 51300.0 },
+          variacaoConservacao: { excelente: 1.0, bom: 0.95, regular: 0.87 },
+          quilometragemBaseEstimada: 120000,
+          disponivel: true,
+          urlReferencia:
+            'https://kbb.com.br/se/2018/carro/volkswagen/gol/1-0-flex/3217/preco-de-particular/',
+          mensagem: '',
+        },
         riscoConsolidado: 'ALTO',
         alertaRiscoGrave: true,
         apontamentosHistorico: [
