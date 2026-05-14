@@ -1205,12 +1205,12 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Avaliação (Market Score)',
       method: 'GET',
-      path: '/api/v1/avaliacao/placa/{placa}',
-      strategy: 'Parallel Scrapers + Composite',
-      cache: 'Hard: 24h',
+      path: '/api/v1/avaliacao/placa/{placa}?uf={uf}&cidade={cidade}',
+      strategy: 'Parallel Scrapers + Composite + Roteamento Geográfico',
+      cache: 'Hard: 24h — isolado por uf/cidade',
       providers: ['WDApi', 'OLX', 'MobiAuto'],
       description:
-        'Dossiê completo: Placa + FIPE + Preços Reais de Mercado (Scraping paralelo).',
+        'Dossiê completo: Placa + FIPE + Preços Reais de Mercado (Scraping paralelo). Informe uf/cidade para regionalizar a amostragem — cada marketplace reescreve a URL alvo no seu próprio padrão (OLX usa subdomínio de estado, MobiAuto usa query params). Sem uf, a busca degrada graciosamente para o escopo nacional.',
       params: [
         { name: 'placa', type: 'string', description: 'Placa do veículo.' },
         {
@@ -1218,13 +1218,47 @@ export const endpoints: Record<string, Endpoint[]> = {
           type: 'string',
           description: 'Opcional para score preciso.',
         },
+        {
+          name: 'uf',
+          type: 'string (query, opcional)',
+          description:
+            'Sigla de 2 letras (ex: SP, AM). Regionaliza a raspagem e compõe a chave de cache — estados distintos nunca compartilham amostra (anti-envenenamento de cache).',
+        },
+        {
+          name: 'cidade',
+          type: 'string (query, opcional)',
+          description:
+            'Estreita a amostragem dentro da UF. Só aplicada quando uf também é informada; entra na chave de cache junto da uf.',
+        },
       ],
-      headers: { 'X-Scraper-Status': 'Degraded' },
+      headers: {
+        'X-Scraper-Status': 'Degraded',
+        ETag: '"043477f8e15f9b9748be498440f08bc08"',
+        'Cache-Key': 'avaliacao::{placa}::{uf}::{cidade}',
+      },
       response: {
         dadosVeiculo: { placa: 'ABC1234', modelo: 'GOL' },
-        fipe: { valor: 25000 },
-        mercado: { media: 24800, score: 98 },
-        alertas: ['Abaixo da FIPE'],
+        referenciaFipe: { preco: 25000 },
+        mercado: {
+          precoMedio: 24800,
+          menorPreco: 21900,
+          maiorPreco: 27500,
+          quantidadeAnunciosEncontrados: 18,
+          uf: 'SP',
+          cidade: 'Campinas',
+          precoMedioRegional: 24800,
+          detalhesAmostragem: {
+            escopoBusca: 'REGIONAL:SP/Campinas',
+            volumeAnunciosLocais: 18,
+            marketplacesConsultados: 2,
+            marketplacesComRetorno: 2,
+          },
+          linksReferencia: [
+            'https://sp.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/volkswagen/gol/ano-2015?q=Campinas',
+            'https://www.mobiauto.com.br/comprar/volkswagen/gol/2015?estado=sp&cidade=Campinas',
+          ],
+        },
+        scoreAvaliacao: 'Abaixo da FIPE',
       },
     },
     {
