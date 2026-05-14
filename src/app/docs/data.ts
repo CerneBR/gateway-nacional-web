@@ -966,6 +966,65 @@ export const endpoints: Record<string, Endpoint[]> = {
   ],
   veicular: [
     {
+      title: 'TCO de Entrada — Custos Estaduais (IPVA + Detran)',
+      method: 'GET',
+      path: '/api/v1/veicular/precificacao/{fipeCode}/custos-entrada',
+      strategy: 'Cross-Domain (FIPE × Fiscal Estadual)',
+      cache: 'Hard: 30d · Soft: 15d (RefreshAhead)',
+      requires: {
+        env: 'GATEWAY_FLARESOLVERR_URL',
+        label: 'Sidecar Required',
+      },
+      providers: [
+        'FIPE (Oficial)',
+        'BrasilAPI',
+        'Parallelum',
+        'Motor de Alíquotas (in-memory)',
+      ],
+      badges: [{ label: 'Cross-Domain Engine', tone: 'info' }],
+      description:
+        'Inteligência financeira cross-domain: cruza o domínio Veicular (precificação FIPE) com o domínio Fiscal/Cadastral estadual para entregar o "Custo Total de Entrada" (TCO) de um veículo — quanto o comprador realmente desembolsa para colocar o carro na garagem, além do preço de tabela. **Motor de Alíquotas em Memória:** o mapeamento canônico das alíquotas oficiais de IPVA por UF para veículos de passeio (ex: SP/RJ/MG = 4%, PR = 3%, SC = 2%) e a estimativa média da Taxa de Transferência de Propriedade do Detran local vivem num snapshot estático otimizado (`data/ipva_aliquotas_uf.json`), carregado em HashMap no startup. Lookup roda em <1µs, zero round-trip de rede, zero modo-de-falha — atualizar a malha fiscal é uma operação de uma linha auditável no git. Estratégia ideal para implantação self-host: nenhuma Secretaria da Fazenda estadual expõe API REST unificada, e as alíquotas só viram uma vez ao ano (lei orçamentária estadual). **Malha de Fallback:** se a busca referenciar uma UF não mapeada na base canônica, o sistema aplica um fallback resiliente com a alíquota modal nacional (3%) e sinaliza a aproximação no DTO via `fallbackAplicado: true` — a resposta nunca quebra. **Motor de Cálculo Financeiro:** consome o valor exato da Tabela FIPE (cascata FIPE-Oficial → BrasilAPI → Parallelum), multiplica pela alíquota mapeada da UF para cravar a `estimativaIpvaAnual`, e soma a `taxaTransferenciaEstimada` do Detran para fechar o `custoTotalEntrada`. Toda aritmética em BigDecimal com RoundingMode.HALF_UP e escala 2 — simulações de compra e crédito não toleram o drift de precisão de ponto flutuante. Decomposição: `estimativaIpvaAnual = valorFipe × alíquota` e `custoTotalEntrada = estimativaIpvaAnual + taxaTransferencia`. **Cache:** RefreshAheadCache com hard-TTL de 30 dias e soft-TTL de 15 dias sobre chave composta `fipeCode + uf + anoModelo` — alíquotas estaduais e taxas de Detran viram apenas anualmente, garantindo altíssima performance sem recálculo no hot path. Casos de uso: simuladores de financiamento veicular, marketplaces de carros, comparativos de custo de propriedade entre estados.',
+      params: [
+        {
+          name: 'fipeCode',
+          type: 'string',
+          description: 'Código FIPE no formato 000000-0.',
+        },
+        {
+          name: 'uf',
+          type: 'string (query)',
+          description:
+            'Sigla da UF (2 letras) que define a alíquota de IPVA e a taxa de transferência aplicadas. Ex: SP, RJ, MG.',
+        },
+        {
+          name: 'anoModelo',
+          type: 'number (query, opcional)',
+          description:
+            "Ano modelo (4 dígitos) ou '32000' (Zero KM). Se omitido, o serviço elege automaticamente o ano-modelo mais recente do histórico FIPE do código.",
+        },
+      ],
+      headers: {
+        'X-Cache': 'HIT',
+        'X-Cache-TTL': '30d',
+        'X-Engine': 'tco-cross-domain',
+        'Content-Type': 'application/json',
+      },
+      response: {
+        codigoFipe: '005340-0',
+        marca: 'Volkswagen',
+        modelo: 'Cross UP! TSI 1.0 12V Total Flex',
+        anoModelo: 2018,
+        mesReferenciaFipe: 'maio de 2026',
+        valorFipe: 100000.0,
+        ufBase: 'SP',
+        aliquotaIpvaAplicada: 0.04,
+        estimativaIpvaAnual: 4000.0,
+        taxaTransferenciaEstimada: 231.89,
+        custoTotalEntrada: 4231.89,
+        fallbackAplicado: false,
+      },
+    },
+    {
       title: 'FIPE - Todas as Marcas',
       method: 'GET',
       path: '/api/v1/fipe/marcas',
@@ -1172,13 +1231,15 @@ export const endpoints: Record<string, Endpoint[]> = {
       title: 'Histórico Veicular (Leilão + Sinistro)',
       method: 'GET',
       path: '/api/v1/historico/{placa}',
-      strategy:
-        'Fan-out Paralelo (Virtual Threads) + FlareSolverr + Fail-Soft',
+      strategy: 'Fan-out Paralelo (Virtual Threads) + FlareSolverr + Fail-Soft',
       cache: 'Soft: 6h / Hard: 24h (RefreshAheadCache)',
       providers: ['LeilaoFree', 'ConsultarPlaca', 'PlacaFipe (baseline)'],
       badges: [
         { label: '100% Gratuito (sem token)', tone: 'official' },
-        { label: 'Engine de Resiliência: FlareSolverr + Virtual Threads', tone: 'info' },
+        {
+          label: 'Engine de Resiliência: FlareSolverr + Virtual Threads',
+          tone: 'info',
+        },
       ],
       description:
         'Consolidação gratuita do histórico veicular cruzando indícios de LEILÃO e SINISTRO a partir de fontes públicas brasileiras. O orquestrador dispara um fan-out paralelo em Virtual Threads (Project Loom / JEP 444) — wall-time tracks o scraper mais lento, não a soma — com hard-timeout de 12s, todas as fontes protegidas por Circuit Breakers Resilience4j isolados. Cada upstream passa pelo sidecar FlareSolverr (headless Chromium) quando configurado, contornando Cloudflare/JS-Challenge. **Engine de Resiliência (3 camadas):** (1) FlareSolverr pierces Cloudflare emitindo um JA3 fingerprint de Chrome real — Jsoup puro recebe HTTP 403 "Cf-Mitigated=challenge"; (2) Fan-out em virtual threads paraleliza I/O sem custo de pool — 3 scrapers + 1 baseline rodam ao mesmo tempo; (3) Fail-soft individual — fonte que falha (timeout, CB OPEN, layout drift, DNS NXDOMAIN) é desligada de `fontesConsultadas` e a resposta segue com os sobreviventes. Apenas quando *todas* as fontes falham o array vem vazio — ainda assim com HTTP 200, porque "consulta inconclusiva" é informação útil para anti-fraude. **Risco consolidado:** BAIXO (nada consta), MEDIO (leilão OU sinistro), ALTO (leilão E sinistro). **Trilho de Auditoria:** `detalhesLeilao` traz excerto de 240 chars ao redor do primeiro marcador (`leilao`, `salvado`, `recuperacao`, `sinistro`, `perda total`, etc.) extraído via HistoricoScraperSupport (rotação de User-Agents + normalização accent-insensitive de labels). Quando a PlacaFipe baseline responde, ela acrescenta marca/modelo/ano/cidade extraídos do `<td><b>Marca:</b></td><td>VALOR</td>` da página — garantindo trilho de DOM-extraction mesmo quando os scrapers de leilão/sinistro estão indisponíveis. **Cache:** RefreshAheadCache com soft-TTL 6h dispara refresh em background sem travar o caller; hard-TTL 24h amortiza picos de dashboards anti-fraude e protege as fontes frágeis (Cloudflare baniu IPs repetidos em 2024). Casos de uso: anti-fraude pré-compra, due diligence em frota corporativa, score complementar em concessão de crédito para financiamento veicular.',
