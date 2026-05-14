@@ -1168,6 +1168,43 @@ export const endpoints: Record<string, Endpoint[]> = {
         alertas: ['Abaixo da FIPE'],
       },
     },
+    {
+      title: 'Histórico Veicular (Leilão + Sinistro)',
+      method: 'GET',
+      path: '/api/v1/historico/{placa}',
+      strategy:
+        'Fan-out Paralelo (Virtual Threads) + FlareSolverr + Fail-Soft',
+      cache: 'Soft: 6h / Hard: 24h (RefreshAheadCache)',
+      providers: ['LeilaoFree', 'ConsultarPlaca', 'PlacaFipe (baseline)'],
+      badges: [
+        { label: '100% Gratuito (sem token)', tone: 'official' },
+        { label: 'Engine de Resiliência: FlareSolverr + Virtual Threads', tone: 'info' },
+      ],
+      description:
+        'Consolidação gratuita do histórico veicular cruzando indícios de LEILÃO e SINISTRO a partir de fontes públicas brasileiras. O orquestrador dispara um fan-out paralelo em Virtual Threads (Project Loom / JEP 444) — wall-time tracks o scraper mais lento, não a soma — com hard-timeout de 12s, todas as fontes protegidas por Circuit Breakers Resilience4j isolados. Cada upstream passa pelo sidecar FlareSolverr (headless Chromium) quando configurado, contornando Cloudflare/JS-Challenge. **Engine de Resiliência (3 camadas):** (1) FlareSolverr pierces Cloudflare emitindo um JA3 fingerprint de Chrome real — Jsoup puro recebe HTTP 403 "Cf-Mitigated=challenge"; (2) Fan-out em virtual threads paraleliza I/O sem custo de pool — 3 scrapers + 1 baseline rodam ao mesmo tempo; (3) Fail-soft individual — fonte que falha (timeout, CB OPEN, layout drift, DNS NXDOMAIN) é desligada de `fontesConsultadas` e a resposta segue com os sobreviventes. Apenas quando *todas* as fontes falham o array vem vazio — ainda assim com HTTP 200, porque "consulta inconclusiva" é informação útil para anti-fraude. **Risco consolidado:** BAIXO (nada consta), MEDIO (leilão OU sinistro), ALTO (leilão E sinistro). **Trilho de Auditoria:** `detalhesLeilao` traz excerto de 240 chars ao redor do primeiro marcador (`leilao`, `salvado`, `recuperacao`, `sinistro`, `perda total`, etc.) extraído via HistoricoScraperSupport (rotação de User-Agents + normalização accent-insensitive de labels). Quando a PlacaFipe baseline responde, ela acrescenta marca/modelo/ano/cidade extraídos do `<td><b>Marca:</b></td><td>VALOR</td>` da página — garantindo trilho de DOM-extraction mesmo quando os scrapers de leilão/sinistro estão indisponíveis. **Cache:** RefreshAheadCache com soft-TTL 6h dispara refresh em background sem travar o caller; hard-TTL 24h amortiza picos de dashboards anti-fraude e protege as fontes frágeis (Cloudflare baniu IPs repetidos em 2024). Casos de uso: anti-fraude pré-compra, due diligence em frota corporativa, score complementar em concessão de crédito para financiamento veicular.',
+      params: [
+        {
+          name: 'placa',
+          type: 'string',
+          description:
+            'Placa nos padrões antigo (ABC1234) ou Mercosul (ABC1D23), case-insensitive. Validação pelo regex `^[A-Za-z]{3}[0-9][A-Za-z0-9][0-9]{2}$` — fora do padrão devolve 400 com ProblemDetail estruturado.',
+        },
+      ],
+      headers: {
+        'X-Cache': 'HIT',
+        'X-Historico-Fontes-Survivor': '2/3',
+        'X-Historico-Risco': 'ALTO',
+      },
+      response: {
+        placa: 'ABC1D23',
+        indicioLeilao: true,
+        indicioSinistro: true,
+        detalhesLeilao:
+          '[LeilaoFree] copart 12/03/2024 - sinistro/salvado - leiloeiro xyz | [ConsultarPlaca] indicio de sinistro: SIM | [PlacaFipe] VOLKSWAGEN GOL 1.0 - 2017 — SAO PAULO/SP · registro localizado, sem marcador de leilão/sinistro nesta fonte.',
+        riscoConsolidado: 'ALTO',
+        fontesConsultadas: ['LeilaoFree', 'ConsultarPlaca', 'PlacaFipe'],
+      },
+    },
   ],
   fiscal: [
     {
