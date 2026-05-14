@@ -1300,6 +1300,112 @@ export const endpoints: Record<string, Endpoint[]> = {
         fontesConsultadas: ['LeilaoFree', 'ConsultarPlaca', 'PlacaFipe'],
       },
     },
+    {
+      title: 'Avaliação e Risco Integrado',
+      method: 'GET',
+      path: '/api/v1/veicular/placa/{placa}/avaliacao-completa',
+      strategy:
+        'Cross-Domain Engine — Premium-First + Fallback Gratuito + Depreciação Automática',
+      cache: 'Histórico: Soft 7d / Hard 30d (RefreshAheadCache)',
+      providers: [
+        'OlhoNoCarro (Premium API)',
+        'Checkauto (Premium API)',
+        'LeilaoFree / ConsultarPlaca / PlacaFipe (Fallback gratuito)',
+        'WDApi · Keplaca · OLX · MobiAuto · FIPE',
+      ],
+      requires: {
+        env: 'GATEWAY_OLHONOCARRO_KEY / GATEWAY_CHECKAUTO_KEY',
+        label:
+          'Chaves premium opcionais — sem elas, a malha de scrapers gratuitos assume automaticamente como fallback de resiliência.',
+        isOptional: true,
+      },
+      badges: [
+        { label: 'Motor de Depreciação Automática 20%–30%', tone: 'official' },
+        {
+          label: 'Engine de Resiliência: API Premium → Scraper Gratuito',
+          tone: 'info',
+        },
+      ],
+      description:
+        'Motor de inteligência cross-domain que CRUZA dois domínios independentes — a precificação de mercado (Placa + FIPE + raspagem paralela de marketplaces) e o histórico de risco (leilão + sinistro) — e aplica uma DEPRECIAÇÃO AUTOMÁTICA sobre o valor do veículo. As duas pernas rodam concorrentemente em Virtual Threads: o wall-time da rota integrada é max(avaliação, histórico), não a soma. **Engine de Resiliência (Premium-First com Fallback Gratuito):** (1) se `GATEWAY_OLHONOCARRO_KEY` ou `GATEWAY_CHECKAUTO_KEY` estiverem configuradas, o gateway consome as APIs premium oficiais (Olho no Carro / Checkauto) em milissegundos — JSON estruturado, autenticado, sem Cloudflare; (2) se a chave NÃO estiver configurada, o client premium curto-circuita antes do round-trip HTTP e a malha de scrapers gratuitos (LeilaoFree + ConsultarPlaca + PlacaFipe baseline, todos atrás do sidecar FlareSolverr) assume automaticamente como fallback de resiliência — zero config ainda funciona, só mais lento; (3) fail-soft individual — fonte que falha é desligada de `fontesHistorico` sem derrubar a resposta. **Motor de Depreciação Automática (Cross-Domain Logic):** o risco consolidado do histórico é cruzado com o preço médio de mercado: `BAIXO` (nada consta) → preço de mercado mantido integral, `precoAjustadoRisco == precoMedioOriginal`; `MEDIO` (leilão OU sinistro) → redutor de 20%; `ALTO` (leilão E sinistro) → redutor de 30%. O redutor é configurável via `gateway.veicular.risco.redutor-medio` / `redutor-alto`, sempre clampeado à faixa mandatória de 20%–30% no boot — config só ajusta DENTRO do contrato. A base do redutor é o preço médio de mercado; quando os scrapers de marketplace não retornam nada, cai graciosamente para a referência FIPE. **Cache longo:** o passado de um veículo (se já bateu ou foi a leilão) é dado imutável ou de baixíssima volatilidade — o histórico é blindado por um RefreshAheadCache com soft-TTL de 7 dias (dispara refresh em background) e hard-TTL de 30 dias, protegendo tanto as APIs premium metered quanto os endpoints gratuitos Cloudflare-fronted contra hits repetidos. Casos de uso: anti-fraude pré-compra com precificação já ajustada, due diligence em frota corporativa, score de garantia em financiamento veicular (o banco recebe o valor real do colateral, não o de catálogo).',
+      params: [
+        {
+          name: 'placa',
+          type: 'string',
+          description:
+            'Placa nos padrões antigo (ABC1234) ou Mercosul (ABC1D23), case-insensitive. Validação pelo regex `^[A-Za-z]{3}[0-9][A-Za-z0-9][0-9]{2}$` — fora do padrão devolve 400 com ProblemDetail estruturado.',
+        },
+        {
+          name: 'codigoFipe',
+          type: 'string',
+          description:
+            'Código FIPE no padrão 000000-0 (opcional). Quando informado, a referência FIPE entra na resposta e serve de base do redutor caso a raspagem de mercado não retorne anúncios.',
+        },
+        {
+          name: 'uf',
+          type: 'string',
+          description:
+            'UF (2 letras) para regionalizar a raspagem de mercado (opcional). Sem UF, a busca degrada graciosamente para o escopo nacional.',
+        },
+        {
+          name: 'cidade',
+          type: 'string',
+          description:
+            'Cidade para estreitar a raspagem dentro da UF (opcional — só aplicada quando uf também é informada).',
+        },
+      ],
+      headers: {
+        'X-Cache': 'HIT',
+        'X-Historico-Tier': 'PREMIUM (OlhoNoCarro)',
+        'X-Risco-Consolidado': 'ALTO',
+        'X-Redutor-Aplicado': '0.30',
+      },
+      response: {
+        placa: 'XYZ9Z99',
+        dadosVeiculo: {
+          placa: 'XYZ9Z99',
+          marca: 'VOLKSWAGEN',
+          modelo: 'GOL 1.0 FLEX',
+          anoFabricacao: 2017,
+          anoModelo: 2018,
+          chassi: '***0000',
+          municipio: 'Campinas',
+          uf: 'SP',
+          codigoFipe: '005340-0',
+        },
+        referenciaFipe: {
+          codigoFipe: '005340-0',
+          marca: 'VOLKSWAGEN',
+          modelo: 'GOL 1.0 FLEX',
+          anoModelo: 2018,
+          combustivel: 'Gasolina',
+          preco: 48700.0,
+          mesReferencia: 'maio de 2026',
+        },
+        mercado: {
+          precoMedio: 50000.0,
+          menorPreco: 48000.0,
+          maiorPreco: 52000.0,
+          quantidadeAnunciosEncontrados: 6,
+          linksReferencia: [
+            'https://www.olx.com.br/autos-e-pecas/carros-vans-e-utilitarios/volkswagen/gol-1-0-flex/ano-2018',
+            'https://www.mobiauto.com.br/comprar/volkswagen/gol-1-0-flex/2018',
+          ],
+        },
+        scoreAvaliacao: 'Em linha com a FIPE',
+        riscoConsolidado: 'ALTO',
+        alertaRiscoGrave: true,
+        apontamentosHistorico: [
+          '[OlhoNoCarro] Leilão Copart Brasil 2024-03-12 - Sinistro/Salvado',
+          'Sinistro Perda Total 2024-02-11 - Seguradora XYZ',
+          'Score de risco 180 (ALTO)',
+        ],
+        fontesHistorico: ['OlhoNoCarro'],
+        precoMedioOriginal: 50000.0,
+        percentualRedutorAplicado: 0.3,
+        precoAjustadoRisco: 35000.0,
+      },
+    },
   ],
   fiscal: [
     {
