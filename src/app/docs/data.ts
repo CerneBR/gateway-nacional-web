@@ -1523,10 +1523,14 @@ export const endpoints: Record<string, Endpoint[]> = {
       ],
       badges: [
         { label: 'Engine Forense KBB', tone: 'official' },
+        {
+          label: 'Auto-Discovery & Dynamic Mapping (FIPE → KBB)',
+          tone: 'official',
+        },
         { label: 'Fan-out de Canais em Virtual Threads', tone: 'info' },
       ],
       description:
-        'Avaliação Técnica granular do portal **Kelley Blue Book Brasil** (kbb.com.br), extraída em tempo real via FlareSolverr — o sidecar resolve o desafio Cloudflare com Chromium headless e devolve o HTML pós-resolução, a partir daí o parse é Jsoup puro. **Estrutura do KBB:** o portal é uma aplicação Next.js (App Router); os preços não são renderizados como texto BRL no DOM — vivem em um blob JSON embutido em scripts `self.__next_f.push([...])` que o cliente hidrata progressivamente. O campo central é `vehiclePrices` com `KbbId`, `priceType`, `suggestedPrice`, `kbbPrice`, `priceRangeStart`, `priceRangeEnd`. **Fan-out de canais:** o KBB serve cada canal (preço de loja, troca, particular) numa URL distinta, cada uma carregando apenas o seu próprio canal. O client dispara as duas URLs alvo (`/preco-de-troca/` + `/preco-de-particular/`) em paralelo dentro de um VirtualThreadPerTaskExecutor interno — wall-time tracks `max(troca, particular)`, não a soma. **Delta financeiro Lojista vs. Particular:** o consumidor recebe ambas faixas min/max para decidir o canal de liquidação. O spread entre `precoParticular.maximo` e `precoTrocaLojista.maximo` é exatamente o valor que o vendedor captura optando por venda direta entre PFs ao invés de aceitar uma proposta de troca em concessionária — informação central que essa rota existe para expor. **Multiplicadores por conservação:** o KBB aplica os fatores EXCELENTE/BOM/REGULAR client-side sobre `suggestedPrice`; o gateway materializa os valores padrão KBB (1.00/0.95/0.87) configuráveis via env para casos onde a empresa adote política diferente. **Indisponibilidade graciosa:** quando o KBB não tem mapeamento para o {fipeCode, ano}, o DTO chega com `disponivel: false`, `precoTrocaLojista`/`precoParticular` `null` e `mensagem` explicativa — nunca 500. O Circuit Breaker `kbbScraperCB` é isolado dos scrapers de marketplace porque compartilha o mesmo FlareSolverr da FIPE-Oficial: uma onda de bloqueio Cloudflare degrada o KBB primeiro, manter o CB próprio evita poluir a saúde percebida da FIPE. **Cache:** RefreshAheadCache com chave `kbb::{codigoFipe}::{anoModelo}` — soft-TTL 7d dispara refresh em background, hard-TTL 10d absorve o ciclo semanal de atualização da tabela KBB sem servir snapshots arqueológicos. Casos de uso: precificação de anúncios em portais classificados, calibração de oferta de troca em concessionárias, motor de avaliação para seguradoras de garantia estendida.',
+        'Avaliação Técnica granular do portal **Kelley Blue Book Brasil** (kbb.com.br), extraída em tempo real via FlareSolverr — o sidecar resolve o desafio Cloudflare com Chromium headless e devolve o HTML pós-resolução, a partir daí o parse é Jsoup puro. **Auto-Discovery & Dynamic Mapping (FIPE → KBB):** a API exige apenas o **código FIPE + ano** para encontrar qualquer carro — o `KbbDiscoveryService` traduz dinamicamente o par `(codigoFipe, anoModelo)` no trio canônico `(slugMarca, slugModelo, slugVersao, KbbId)` que o portal exige. **Estratégia híbrida em 3 níveis:** (1) **L1 — Índice em memória (ConcurrentMap, O(1))** consolidando SEED + RUNTIME + DYNAMIC, consultado primeiro em microssegundos; (2) **L2 — SEED em `classpath:data/fipe_kbb_map.json`**, curadoria do operador versionada no git, garante warm start sem I/O; (3) **L3 — Dynamic Discovery via FlareSolverr+Jsoup**, simula a navegação do usuário no portal KBB — bate primeiro em `/sp/marcas/{marca}/` para resolver `(modelo → categoria)`, depois em `/sp/marcas/{marca}/{categoria}/{modelo}/{ano}/` para extrair o href canônico contendo `KbbId` + slug da versão. Cada descoberta DYNAMIC é serializada em `tmp/kbb-discovery-cache.json` para warm restart e auditoria forense. A próxima requisição para o mesmo `{fipe,ano}` resolve em **<1µs** direto do L1. **Estrutura do KBB:** o portal é uma aplicação Next.js (App Router); os preços não são renderizados como texto BRL no DOM — vivem em um blob JSON embutido em scripts `self.__next_f.push([...])` que o cliente hidrata progressivamente. O campo central é `vehiclePrices` com `KbbId`, `priceType`, `suggestedPrice`, `kbbPrice`, `priceRangeStart`, `priceRangeEnd`. **Fan-out de canais:** o KBB serve cada canal (preço de loja, troca, particular) numa URL distinta, cada uma carregando apenas o seu próprio canal. O client dispara as duas URLs alvo (`/preco-de-troca/` + `/preco-de-particular/`) em paralelo dentro de um VirtualThreadPerTaskExecutor interno — wall-time tracks `max(troca, particular)`, não a soma. **Delta financeiro Lojista vs. Particular:** o consumidor recebe ambas faixas min/max para decidir o canal de liquidação. O spread entre `precoParticular.maximo` e `precoTrocaLojista.maximo` é exatamente o valor que o vendedor captura optando por venda direta entre PFs ao invés de aceitar uma proposta de troca em concessionária — informação central que essa rota existe para expor. **Multiplicadores por conservação:** o KBB aplica os fatores EXCELENTE/BOM/REGULAR client-side sobre `suggestedPrice`; o gateway materializa os valores padrão KBB (1.00/0.95/0.87) configuráveis via env para casos onde a empresa adote política diferente. **Indisponibilidade graciosa (Fail-Soft):** quando o Discovery não localiza rota canônica nem em L1 nem na busca dinâmica, o DTO chega com `disponivel: false`, `precoTrocaLojista`/`precoParticular` `null` e `mensagem` explicativa — nunca 500. O Circuit Breaker `kbbScraperCB` é isolado dos scrapers de marketplace porque compartilha o mesmo FlareSolverr da FIPE-Oficial: uma onda de bloqueio Cloudflare degrada o KBB primeiro, manter o CB próprio evita poluir a saúde percebida da FIPE. **Cache duplo:** Discovery Layer (L1 in-memory + persist file) trabalha em conjunto com o RefreshAheadCache do envelope (`kbb::{codigoFipe}::{anoModelo}` — soft-TTL 7d dispara refresh em background, hard-TTL 10d absorve o ciclo semanal de atualização da tabela KBB) — o primeiro elimina a re-descoberta do slug+id, o segundo elimina a re-raspagem dos preços. Casos de uso: precificação de anúncios em portais classificados, calibração de oferta de troca em concessionárias, motor de avaliação para seguradoras de garantia estendida.',
       params: [
         {
           name: 'marca',
@@ -1583,6 +1587,68 @@ export const endpoints: Record<string, Endpoint[]> = {
         urlReferencia:
           'https://kbb.com.br/se/2011/picape/volkswagen/saveiro/ce-g5-1-6-8v-flex/1294/preco-de-particular/',
         mensagem: '',
+      },
+    },
+    {
+      title: 'Auto-Discovery KBB (Mapeamento FIPE → Slug + KbbId)',
+      method: 'GET',
+      path: '/api/v1/avaliacao/kbb-discovery?codigoFipe={codigoFipe}&ano={ano}&marca={marca}&modelo={modelo}',
+      strategy:
+        'Discovery Layer híbrido 3-níveis (L1 in-memory → L2 SEED classpath → L3 FlareSolverr+Jsoup) + Persist-on-Discovery',
+      cache:
+        'L1: ConcurrentMap in-process (lookup O(1) <1µs) + L2 SEED versionado no git + L3 persist em tmp/kbb-discovery-cache.json',
+      providers: [
+        'KbbDiscoveryService (FlareSolverr + Jsoup) — navega /sp/marcas/{marca}/ e /sp/marcas/{marca}/{categoria}/{modelo}/{ano}/',
+      ],
+      badges: [
+        { label: 'Discovery Layer · FIPE-Only Input', tone: 'official' },
+        { label: 'Persist-on-Discovery (Warm Restart)', tone: 'info' },
+      ],
+      description:
+        'Endpoint de **auditoria do mapeamento dinâmico FIPE → KBB**. Resolve a rota canônica `(slugMarca, slugModelo, slugVersao, KbbId)` que o portal `kbb.com.br` exige para servir o blob `vehiclePrices` — sem disparar a raspagem completa dos preços, ideal para validar a cobertura do catálogo antes de invocar `/api/v1/avaliacao/manual`. **Estratégia em cascata (3-níveis):** (1) **L1 — Índice em memória**: `ConcurrentMap` keyed por `{fipeCode}::{anoModelo}`, consolida rotas SEED (pré-carregadas do classpath), RUNTIME (re-hidratadas do arquivo `tmp/kbb-discovery-cache.json` no boot) e DYNAMIC (descobertas em runtime). Lookup em **<1µs**. (2) **L2 — SEED estático** em `src/main/resources/data/fipe_kbb_map.json`: lista curada por operador, versionada no git, garante warm start sem nenhum I/O — os FIPEs mais populares já saem mapeados do build. (3) **L3 — Dynamic Discovery via FlareSolverr + Jsoup**: quando L1 não tem a entrada, o serviço simula a navegação humana no portal KBB: bate primeiro em `https://kbb.com.br/sp/marcas/{slugMarca}/` para coletar todos os pares `(modelo → categoria)` publicados; em seguida em `https://kbb.com.br/sp/marcas/{slugMarca}/{categoria}/{slugModelo}/{ano}/` para raspar todos os links no formato `/sp/{ano}/{categoria}/{marca}/{modelo}/{versao}/{kbbId}/preco-de-loja/` — o primeiro match vira a rota canônica. O match de modelo é fuzzy (slug exato → prefixo → substring) para tolerar variações de nomenclatura no input. **Persist-on-Discovery:** toda descoberta DYNAMIC bem-sucedida é serializada de volta para `tmp/kbb-discovery-cache.json` (configurável via `gateway.avaliacao.kbb.discovery.persist-file`); no próximo boot, essas rotas são re-hidratadas com `source=RUNTIME` antes de qualquer requisição — o cluster volta morno sem precisar reaprender. **Logs de auditoria forense:** cada chamada emite trilha clara — `[L1 CACHE HIT]` com `latency=1us`, `[L1 CACHE MISS]` + `[DYNAMIC OK]` com timing do FlareSolverr e o `KbbId` resolvido, `[DYNAMIC MISS]` com a razão (modelo não publicado para o ano, marca sem catálogo, FlareSolverr inacessível). **Casos de uso:** auditoria pré-vôo da cobertura KBB antes de uma avaliação em batch, debug de "veículo não mapeado" em produção, catalogação de rotas descobertas para promoção a SEED. Combinado com `/api/v1/avaliacao/kbb-discovery/index`, dá visibilidade total do estado do cache de mapeamento.',
+      params: [
+        {
+          name: 'codigoFipe',
+          type: 'string',
+          description:
+            'Código FIPE no padrão `000000-0`. **Único campo obrigatório** para identificar o veículo na malha do gateway — o Discovery elimina a necessidade de o operador conhecer slug ou KbbId.',
+        },
+        {
+          name: 'ano',
+          type: 'integer',
+          description:
+            'Ano modelo (4 dígitos, faixa 1900–2100). Compõe a chave de cache junto com o FIPE e é usado para filtrar versões publicadas para aquele ano-modelo no catálogo do portal.',
+        },
+        {
+          name: 'marca',
+          type: 'string',
+          description:
+            'Dica de marca para a busca dinâmica (slugificada: "Volkswagen" → "volkswagen"). Direciona o L3 ao catálogo correto (`/sp/marcas/{slug}/`). Não obrigatório quando a rota já está em L1.',
+        },
+        {
+          name: 'modelo',
+          type: 'string',
+          description:
+            'Dica de modelo (slugificada). O matcher fuzzy (exato → prefixo → substring) tolera variações de nomenclatura — "Onix LT 1.0 Flex" bate com o modelo publicado "onix".',
+        },
+      ],
+      headers: {
+        'X-Kbb-Discovery-Source': 'DYNAMIC',
+        'X-Kbb-Discovery-Latency': '7915ms (cold) | 1µs (warm)',
+        'X-Kbb-Discovery-L1-Size': '4',
+      },
+      response: {
+        fipeCode: '004275-7',
+        kbbId: 28248,
+        slugMarca: 'chevrolet',
+        slugModelo: 'onix',
+        slugVersao: 'activ-1-4-8v-at-flex',
+        categoria: 'hatchback',
+        anoModelo: 2018,
+        urlTemplate:
+          'https://kbb.com.br/sp/2018/hatchback/chevrolet/onix/activ-1-4-8v-at-flex/28248/preco-de-{canal}/',
+        source: 'DYNAMIC',
+        discoveredAt: '2026-05-15T14:37:42.132Z',
       },
     },
     {
