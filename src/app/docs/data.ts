@@ -247,6 +247,8 @@ export const endpoints: Record<string, Endpoint[]> = {
         localidade: 'São Paulo',
         uf: 'SP',
         ibge: '3550308',
+        siafi: '7107',
+        ddd: 11,
         localizacao: {
           latitude: -23.5505,
           longitude: -46.6333,
@@ -293,6 +295,8 @@ export const endpoints: Record<string, Endpoint[]> = {
             localidade: 'São Paulo',
             uf: 'SP',
             ibge: '3550308',
+            siafi: '7107',
+            ddd: 11,
             localizacao: null,
           },
         ],
@@ -332,6 +336,8 @@ export const endpoints: Record<string, Endpoint[]> = {
             localidade: 'São Paulo',
             uf: 'SP',
             ibge: '3550308',
+            siafi: '7107',
+            ddd: 11,
             localizacao: {
               latitude: -23.5505,
               longitude: -46.6333,
@@ -650,6 +656,12 @@ export const endpoints: Record<string, Endpoint[]> = {
         {
           nome: 'SÃO PAULO',
           codigo_ibge: '3550308',
+          latitude: -23.5505,
+          longitude: -46.6333,
+          capital: true,
+          siafi: '7107',
+          ddd: 11,
+          fuso_horario: 'America/Sao_Paulo',
         },
       ],
     },
@@ -664,7 +676,7 @@ export const endpoints: Record<string, Endpoint[]> = {
         { label: 'Base Local Indexada (5.5k+ cidades)', tone: 'official' },
       ],
       description:
-        'Super-motor de busca de municípios em memória com latência O(1). Permite busca exata pelo código IBGE (7 dígitos) ou busca textual fonética/substring (ignorando acentos e case). Caso a busca por código falhe localmente, aciona fallback em cascata para a API oficial do IBGE.',
+        'Super-motor de busca de municípios em memória com latência O(1). Permite busca exata pelo código IBGE (7 dígitos) ou busca textual fonética/substring (ignorando acentos e case). O motor utiliza uma base local enriquecida (dataset Kelvins) que complementa os dados oficiais com coordenadas geográficas, códigos SIAFI, DDD e fuso horário. Caso a busca por código falhe localmente, aciona fallback em cascata para a API oficial do IBGE.',
       params: [
         {
           name: 'busca',
@@ -678,6 +690,12 @@ export const endpoints: Record<string, Endpoint[]> = {
         {
           nome: 'SÃO PAULO',
           codigo_ibge: '3550308',
+          latitude: -23.5505,
+          longitude: -46.6333,
+          capital: true,
+          siafi: '7107',
+          ddd: 11,
+          fuso_horario: 'America/Sao_Paulo',
         },
       ],
     },
@@ -2055,20 +2073,138 @@ export const endpoints: Record<string, Endpoint[]> = {
       providers: ['SQLite Embarcado'],
       badges: [
         { label: 'Self-Host Aware', tone: 'info' },
-        { label: 'Cron Flag-Gated (exceto /status)', tone: 'official' },
+        { label: 'Sempre disponível (mesmo sem dados)', tone: 'official' },
+        { label: 'Painel Completo de Observabilidade', tone: 'info' },
       ],
       description:
-        '⚠️ ATIVAÇÃO DO MÓDULO SIGTAP — Todo o subsistema SIGTAP é OPT-IN via a variável de ambiente GATEWAY_SIGTAP_CRON_ENABLED (default: false). Quando essa flag está em false, o gateway NÃO cria o arquivo data/sigtap.db, NÃO instancia DataSource/JdbcTemplate, NÃO executa DDL, NÃO agenda jobs e NÃO carrega o fixture embarcado — o boot permanece zero-cost. Apenas esta rota /status responde mesmo com o módulo desligado, justamente para o operador validar a configuração antes de habilitar. Para ligar permanentemente: defina GATEWAY_SIGTAP_CRON_ENABLED=true no ambiente e reinicie o gateway; o cron de madrugada (03h por default, ajustável em GATEWAY_SIGTAP_CRON) faz a primeira ingestão do DataSUS e o fixture embarcado de 5 procedimentos é carregado imediatamente como base operacional inicial.',
+        'Painel consolidado de saúde e histórico do motor SIGTAP, organizado em 4 blocos hierárquicos. É a única rota SIGTAP que responde 200 mesmo sem dados — ideal para uso em probes de Kubernetes, dashboards e automações de monitoramento em servidor headless. Bloco (1) configuracao: expõe se o cron está habilitado, a expressão de agendamento e o workDir do container onde os ZIPs e o SQLite residem. Bloco (2) baseAtiva: dados da competência que está servindo a API agora — incluindo contagem de procedimentos indexados, timestamp de promoção e URL de origem do DataSUS. Bloco (3) ultimaExecucao: "batimento cardíaco" da última tentativa de ingestão, com status (ACTIVE/FAILED/STAGING), timestamp de início, flag emAndamento para detectar ETL em progresso e campo notas com mensagem de erro em caso de falha. Bloco (4) historicoRecente: últimos 5 datasets processados com seus status individuais — permite distinguir entre sucesso, falha de download, falha de parsing e arquivos sem novidade. Use ultimaExecucao.status=FAILED + ultimaExecucao.notas para diagnóstico de falhas de rede FTP. Use baseAtiva.promovidaEm para verificar se a atualização realmente ocorreu ou se o sistema está servindo dados antigos.',
       params: [],
       headers: { 'X-Cache': 'BYPASS' },
       response: {
-        competenciaAtiva: '202605',
-        promovidaEm: '2026-05-13T03:14:00Z',
-        etlEmAndamento: false,
-        cronHabilitado: true,
-        cronExpressao: '0 0 3 * * *',
-        fonte: 'ftp://ftp2.datasus.gov.br/.../TabelaUnificada_202605_v1.zip',
+        configuracao: {
+          cronHabilitado: true,
+          cronExpressao: '0 0 3 * * *',
+          workDir: '/home/app/.gateway-nacional/sigtap-work',
+        },
+        baseAtiva: {
+          competencia: '202605',
+          revisao: '1',
+          promovidaEm: '2026-05-14T18:57:56Z',
+          totalProcedimentos: 5542,
+          fonte:
+            'ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202605_v2605081533.zip',
+        },
+        ultimaExecucao: {
+          iniciadaEm: '2026-05-14T18:55:01Z',
+          status: 'ACTIVE',
+          notas: null,
+          emAndamento: false,
+        },
+        historicoRecente: [
+          {
+            id: 3,
+            competencia: '202605',
+            revisao: '1',
+            status: 'ACTIVE',
+            iniciadoEm: '2026-05-14T18:55:01Z',
+            notas: null,
+          },
+          {
+            id: 2,
+            competencia: '202604',
+            revisao: '1',
+            status: 'ARCHIVED',
+            iniciadoEm: '2026-04-10T03:00:01Z',
+            notas: null,
+          },
+          {
+            id: 1,
+            competencia: '202604',
+            revisao: '1',
+            status: 'FAILED',
+            iniciadoEm: '2026-04-09T03:00:00Z',
+            notas:
+              "FTP retrieveFile falhou: 425 Can't open data connection. (timeout 60s)",
+          },
+        ],
       },
+    },
+    {
+      title: 'SIGTAP — Forçar Atualização Imediata',
+      method: 'POST',
+      path: '/api/v1/saude/sigtap/atualizar',
+      strategy: 'FTP Discovery + Blue-Green ETL',
+      cache: 'None (invalida cache Redis após promoção)',
+      providers: ['DataSUS FTP (ftp2.datasus.gov.br)'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'FTP Passivo (NAT-safe)', tone: 'info' },
+        { label: 'Blue-Green Atômico', tone: 'official' },
+        { label: 'Exige POST', tone: 'info' },
+      ],
+      description:
+        'Aciona manualmente o pipeline de ingestão SIGTAP sem esperar o cron de madrugada. Conecta ao FTP do DataSUS em modo passivo (PASV) — necessário em ambientes Docker/NAT — lista o diretório, identifica a competência e revisão mais recentes e executa o ETL completo: download → extração → parse dos .txt posicionais → inserção em batch → promoção atômica Blue-Green → invalidação do cache Redis. O ZIP baixado é mantido em disco para download posterior via GET /download; o ZIP anterior é removido após promoção bem-sucedida. Em caso de falha, o ZIP novo é apagado e o ACTIVE anterior permanece intacto. Retorna o status atualizado após concluir.',
+      params: [],
+      headers: { 'X-Cache': 'BYPASS' },
+      response: {
+        configuracao: {
+          cronHabilitado: true,
+          cronExpressao: '0 0 3 * * *',
+          workDir: '/home/app/.gateway-nacional/sigtap-work',
+        },
+        baseAtiva: {
+          competencia: '202605',
+          revisao: '1',
+          promovidaEm: '2026-05-14T18:57:56Z',
+          totalProcedimentos: 5542,
+          fonte:
+            'ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202605_v2605081533.zip',
+        },
+        ultimaExecucao: {
+          iniciadaEm: '2026-05-14T18:55:01Z',
+          status: 'ACTIVE',
+          notas: null,
+          emAndamento: false,
+        },
+        historicoRecente: [
+          {
+            id: 3,
+            competencia: '202605',
+            revisao: '1',
+            status: 'ACTIVE',
+            iniciadoEm: '2026-05-14T18:55:01Z',
+            notas: null,
+          },
+        ],
+      },
+    },
+    {
+      title: 'SIGTAP — Download do Pacote ZIP',
+      method: 'GET',
+      path: '/api/v1/saude/sigtap/download',
+      strategy: 'FileSystem Serve (ZIP retido pós-ETL)',
+      cache: 'None',
+      providers: ['Disco Local (workDir)'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'ZIP Original DataSUS', tone: 'official' },
+        { label: 'Exige GET /atualizar primeiro', tone: 'info' },
+      ],
+      description:
+        'Serve o arquivo .zip original baixado do FTP do DataSUS na última ingestão bem-sucedida. O arquivo é mantido no workDir do container e substituído apenas quando uma nova competência é promovida. Permite que sistemas externos baixem o pacote posicional original sem precisar acessar diretamente o FTP do DataSUS. Retorna 404 se nenhum /atualizar foi executado ainda (apenas o fixture está ativo, sem ZIP correspondente em disco).',
+      params: [],
+      headers: {
+        'Content-Disposition':
+          'attachment; filename="TabelaUnificada_202605_v2605081533.zip"',
+        'Content-Type': 'application/zip',
+      },
+      response: '<binary zip stream>',
     },
     {
       title: 'SIGTAP — Detalhe de Procedimento',
