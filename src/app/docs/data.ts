@@ -2597,13 +2597,28 @@ export const endpoints: Record<string, Endpoint[]> = {
         { label: 'Exige GATEWAY_SIGTAP_CRON_ENABLED', tone: 'info' },
       ],
       description:
-        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true para que o data/sigtap.db esteja provisionado. Habilitado: dump completo da competência ativa em JSON mastigado — procedimentos com taxonomia embutida + mapas código→nome de CBO/CID + relacionamentos N:N por procedimento. Substitui o pacote posicional .txt de ~25MB do DataSUS por um documento JSON pronto para consumo, permitindo que clientes self-host baixem o formato simplificado em vez de sofrer com o layout original do governo. Ideal para sincronização noturna em ERPs hospitalares e geração de catálogos offline.',
-      params: [],
+        '⚠️ Exige GATEWAY_SIGTAP_CRON_ENABLED=true para que o data/sigtap.db esteja provisionado. Habilitado: dump paginado da competência ativa em JSON mastigado — procedimentos com taxonomia embutida + mapas código→nome de CBO/CID + relacionamentos N:N por procedimento. Diferente do pacote original do DataSUS, esta rota permite consumo fragmentado (paginação), ideal para sincronização em sistemas legados ou com restrição de memória (ex: PHP 5.x). Recomenda-se o uso de size=500 para equilíbrio entre performance e consumo de RAM.',
+      params: [
+        {
+          name: 'page',
+          type: 'number',
+          description: 'Página a ser recuperada (0-based).',
+        },
+        {
+          name: 'size',
+          type: 'number',
+          description:
+            'Quantidade de registros por página (default: 500, max: 2000).',
+        },
+      ],
       headers: { 'X-Cache': 'HIT', 'X-Sigtap-Competencia': '202605' },
       response: {
         competencia: '202605',
         geradoEm: '2026-05-13T03:42:11Z',
-        totalProcedimentos: 5,
+        pagina: 0,
+        tamanhoPagina: 500,
+        totalPaginas: 10,
+        totalProcedimentos: 4983,
         procedimentos: [
           {
             codigo: '0201010042',
