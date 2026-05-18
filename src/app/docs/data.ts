@@ -2193,6 +2193,14 @@ export const endpoints: Record<string, Endpoint[]> = {
               "FTP retrieveFile falhou: 425 Can't open data connection. (timeout 60s)",
           },
         ],
+        logs: [
+          '[12:24:59] [SIGTAP ETL] Validando integridade...',
+          '[12:25:16] [SIGTAP ETL] --- ÚLTIMOS 10 PACOTES FTP DATASUS ---',
+          '[12:25:17] [SIGTAP ETL] Iniciando transferência de TabelaUnificada_202605_v2605081533.zip',
+          '[12:25:19] [SIGTAP ETL] Download concluído com sucesso: 2.04 MB salvos.',
+          '[12:25:25] [SIGTAP ETL] Validação concluída: 4983 procedimentos aprovados.',
+          '[12:25:25] [SIGTAP ETL] Sucesso! Dataset 2 promovido.',
+        ],
       },
     },
     {
@@ -2245,7 +2253,44 @@ export const endpoints: Record<string, Endpoint[]> = {
             notas: null,
           },
         ],
+        logs: [
+          '[12:24:59] [SIGTAP ETL] Validando integridade...',
+          '[12:25:16] [SIGTAP ETL] --- ÚLTIMOS 10 PACOTES FTP DATASUS ---',
+          '[12:25:17] [SIGTAP ETL] Iniciando transferência de TabelaUnificada_202605_v2605081533.zip',
+          '[12:25:19] [SIGTAP ETL] Download concluído com sucesso: 2.04 MB salvos.',
+          '[12:25:25] [SIGTAP ETL] Validação concluída: 4983 procedimentos aprovados.',
+          '[12:25:25] [SIGTAP ETL] Sucesso! Dataset 2 promovido.',
+        ],
       },
+    },
+    {
+      title: 'SIGTAP — Atualização com Streaming de Logs',
+      method: 'POST',
+      path: '/api/v1/saude/sigtap/atualizar/stream',
+      strategy: 'Real-time Chunked Log Streaming',
+      cache: 'None',
+      providers: ['DataSUS FTP + In-Memory Log Cache'],
+      requires: {
+        env: 'GATEWAY_SIGTAP_CRON_ENABLED=true',
+        label: 'SIGTAP Cron Habilitado',
+      },
+      badges: [
+        { label: 'Real-Time Streaming (SSE/Chunked)', tone: 'official' },
+        { label: 'Ideal para Terminais/Curl', tone: 'info' },
+        { label: 'Exige POST', tone: 'info' },
+      ],
+      description:
+        'Aciona o pipeline de ingestão manual SIGTAP e mantém a conexão aberta, enviando em tempo real todos os logs do progresso linha a linha (transferência FTP, extração, análise posicional e gravação SQLite). Utiliza cabeçalhos HTTP com desativação de buffering de proxies reversos (como Nginx) e gzip (Content-Encoding: identity) para entrega contínua. Conta com uma fila elástica dedicada (currentRunLogs) para reter até 5.000 logs em cache, prevenindo perdas de logs se a execução terminar rapidamente.',
+      params: [],
+      headers: {
+        'Content-Type': 'text/plain;charset=UTF-8',
+        Connection: 'keep-alive',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Accel-Buffering': 'no',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+      },
+      response:
+        '[SIGTAP] Iniciando streaming de logs em tempo real...\n[12:25:16] [SIGTAP ETL] --- ÚLTIMOS 10 PACOTES FTP DATASUS ---\n[12:25:16] [SIGTAP ETL] [01] TabelaUnificada_202508_v2509181304.zip (2.01 MB)\n...\n[12:25:19] [SIGTAP ETL] PASSO 1/4: Baixando pacote oficial...\n[12:25:19] [SIGTAP ETL] Progresso do download: 1.0 MB...\n[12:25:19] [SIGTAP ETL] PASSO 2/4: Extraindo arquivos posicionais...\n[12:25:19] [SIGTAP ETL] ... extraídos 5 arquivos\n[12:25:20] [SIGTAP ETL] PASSO 3/4: Processando tabelas e cruzamentos...\n[12:25:20] [SIGTAP ETL] -> [tb_cid] ... 10000 linhas parseadas\n[12:25:25] [SIGTAP ETL] PASSO 4/4: Finalizando e promovendo base...\n[12:25:25] [SIGTAP ETL] Sucesso! Dataset 2 promovido.\n[SIGTAP] Sincronização concluída.',
     },
     {
       title: 'SIGTAP — Download do Pacote ZIP',
