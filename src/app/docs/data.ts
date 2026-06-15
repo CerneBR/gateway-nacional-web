@@ -4015,5 +4015,227 @@ export const endpoints: Record<string, Endpoint[]> = {
         ],
       },
     },
+    {
+      title: 'Prospecção de Empresas (Inteligência B2B / CRM)',
+      method: 'GET',
+      path: '/v1/inteligencia/prospeccao',
+      strategy:
+        'Materialized View (mv_prospeccao) + Filtros Dinâmicos + Paginação',
+      cache: 'Read-model Postgres (REFRESH CONCURRENTLY pós-ETL / cron 5m)',
+      requires: {
+        env: 'GATEWAY_LIC_INTEL_ENABLED',
+        label: 'Módulo Inteligência (Postgres dedicado)',
+        isOptional: true,
+      },
+      providers: [
+        'PNCP — Fase de Resultados/Homologação',
+        'cadastral/cnpj (enriquecimento CNAE/IBGE)',
+      ],
+      badges: [
+        { label: 'PNCP — Fonte Oficial (Lei 14.133/2021)', tone: 'official' },
+        { label: 'Lead-gen B2B — Integração CRM', tone: 'info' },
+        { label: 'Requer Postgres + ETL', tone: 'info' },
+      ],
+      description:
+        "Motor de prospecção do CerneBR: cruza as empresas VENCEDORAS/participantes com a face do EDITAL (setor, cidade/UF do órgão, modalidade, janela de resultado, faixa de valor, papel) E a face da EMPRESA (ramo/CNAE por prefixo, UF, município). Agrega por empresa (qtde de participações, valor total homologado, última data) e responde paginado — pronto para um CRM prospectar leads B2B. Responde perguntas como: 'quais empresas venceram licitações do setor de Educação em Aracaju?'. ARQUITETURA: diferente do restante do gateway (federação ao vivo), este domínio é um STORE ANALÍTICO PERSISTENTE — um PostgreSQL DEDICADO (não o SQLite dos catálogos) alimentado por um ETL que ingere a fase de RESULTADOS do PNCP (onde finalmente existem os CNPJs de fornecedor; o gateway de editais ativos só vê o órgão comprador). As consultas rodam sobre a materialized view mv_prospeccao (joins pré-computados; REFRESH CONCURRENTLY pós-ETL e a cada 5min — não trava leituras). ENRIQUECIMENTO ASSÍNCRONO: a ingestão grava só o STUB da empresa (CNPJ + razão) para ser rápida; um worker de backfill rate-limited preenche CNAE/IBGE em background respeitando a quota dos providers de CNPJ. CONSEQUÊNCIA: logo após uma ingestão os campos cnaePrincipal/uf/municipioIbge/porte podem vir AUSENTES (omitidos do JSON por @JsonInclude(NON_NULL)) e vão aparecendo conforme o worker drena a fila. DEPLOY: o módulo é OPT-IN — só liga com GATEWAY_LIC_INTEL_ENABLED=true; o docker compose sobe o serviço 'db' (Postgres 16 + pg_trgm) automaticamente junto do gateway. AVISO: a API pública do PNCP é instável (janelas de 5xx/timeout) — o ETL é fail-soft (nunca derruba o boot) e retoma na próxima janela.",
+      params: [
+        {
+          name: 'setor',
+          type: 'string',
+          description:
+            'Setor macro do edital: SAUDE, EDUCACAO, CONSTRUCAO, COMERCIO, TECNOLOGIA, TRANSPORTE, ALIMENTACAO, ADMINISTRACAO_PUBLICA, OUTROS.',
+        },
+        {
+          name: 'municipioOrgao',
+          type: 'string',
+          description:
+            'Código IBGE (7 dígitos) do município do órgão comprador. Ex: 2800308 (Aracaju).',
+        },
+        {
+          name: 'ufOrgao',
+          type: 'string',
+          description: 'UF do órgão (sigla 2 letras).',
+        },
+        {
+          name: 'modalidade',
+          type: 'string',
+          description: 'Modalidade (match parcial, ex: "Pregão").',
+        },
+        {
+          name: 'papel',
+          type: 'string',
+          description:
+            'Papel da empresa: HOMOLOGADO, VENCEDOR, PROPONENTE, HABILITADO, DESCLASSIFICADO.',
+        },
+        {
+          name: 'dataDe',
+          type: 'string',
+          description: 'Data do resultado a partir de (ISO-8601 UTC).',
+        },
+        {
+          name: 'dataAte',
+          type: 'string',
+          description: 'Data do resultado até (ISO-8601 UTC).',
+        },
+        {
+          name: 'valorMin',
+          type: 'string',
+          description: 'Valor homologado mínimo (BRL).',
+        },
+        {
+          name: 'valorMax',
+          type: 'string',
+          description: 'Valor homologado máximo (BRL).',
+        },
+        {
+          name: 'cnaeEmpresa',
+          type: 'string',
+          description:
+            'Ramo da empresa — CNAE por prefixo (divisão/grupo/subclasse), ex: 46 ou 4645.',
+        },
+        { name: 'ufEmpresa', type: 'string', description: 'UF da empresa.' },
+        {
+          name: 'municipioEmpresa',
+          type: 'string',
+          description: 'Código IBGE do município da empresa.',
+        },
+        {
+          name: 'page',
+          type: 'string',
+          description: 'Página (0-based). Default 0.',
+        },
+        {
+          name: 'size',
+          type: 'string',
+          description: 'Tamanho da página (default 20, máx 200).',
+        },
+      ],
+      headers: {
+        'X-Module': 'licitacoes-inteligencia',
+        'X-Read-Model': 'mv_prospeccao',
+      },
+      response: {
+        conteudo: [
+          {
+            cnpj: '52488349000118',
+            razaoSocial: 'SUBMED PRODUTOS HOSPITALARES LTDA',
+            cnaePrincipal: '4645101',
+            porte: 'EPP',
+            uf: 'SE',
+            municipioIbge: '2800308',
+            qtdParticipacoes: 3,
+            valorTotalHomologado: 151987.5,
+            ultimaParticipacao: '2026-06-02T03:00:00Z',
+          },
+          {
+            cnpj: '11460798000170',
+            razaoSocial: 'VERDE PLANEJAMENTOS E SERVICOS LTDA',
+            qtdParticipacoes: 1,
+            valorTotalHomologado: 36390.0,
+            ultimaParticipacao: '2026-06-11T03:00:00Z',
+          },
+        ],
+        pagina: 0,
+        tamanho: 2,
+        total: 8,
+        totalPaginas: 4,
+      },
+    },
+    {
+      title: 'Participantes de uma Licitação (Mapeamento Bidirecional)',
+      method: 'GET',
+      path: '/v1/licitacoes/{portal}/{identificador}/empresas',
+      strategy: 'Lookup direto por chave (tabelas base, dado fresco)',
+      cache: 'Sem cache — leitura indexada (ix_part_licitacao)',
+      requires: {
+        env: 'GATEWAY_LIC_INTEL_ENABLED',
+        label: 'Módulo Inteligência (Postgres dedicado)',
+        isOptional: true,
+      },
+      providers: ['PNCP — Fase de Resultados/Homologação'],
+      badges: [{ label: 'Mapeamento Bidirecional', tone: 'info' }],
+      description:
+        'Dado um edital, lista todas as empresas participantes/vencedoras. Retorna UMA LINHA POR ITEM — uma empresa pode vencer vários itens do mesmo certame, então o mesmo CNPJ pode aparecer múltiplas vezes com itemSequencial e valorHomologado distintos. Consulta as tabelas base (não a materialized view) para entregar dado sempre fresco logo após a ingestão. Os campos cnaePrincipal/uf/municipioIbge seguem o enriquecimento assíncrono (podem vir ausentes até o worker preencher). Requer o módulo de Inteligência ligado (Postgres dedicado).',
+      params: [
+        {
+          name: 'portal',
+          type: 'string',
+          description: 'Slug do portal: comprasnet, bll, bnc, licitanet.',
+        },
+        {
+          name: 'identificador',
+          type: 'string',
+          description:
+            'Identificador do edital no formato {cnpjOrgao}-{ano}-{sequencial}. Ex: 10439192000190-2026-32.',
+        },
+      ],
+      headers: { 'X-Module': 'licitacoes-inteligencia' },
+      response: [
+        {
+          cnpj: '52488349000118',
+          razaoSocial: 'SUBMED PRODUTOS HOSPITALARES LTDA',
+          cnaePrincipal: '4645101',
+          porte: 'EPP',
+          uf: 'SE',
+          municipioIbge: '2800308',
+          papel: 'HOMOLOGADO',
+          itemSequencial: 601,
+          valorHomologado: 144690.0,
+          dataResultado: '2026-06-02T03:00:00Z',
+        },
+        {
+          cnpj: '06886136000127',
+          razaoSocial: 'MEDCOM COMERCIO REPRESENTACOES E SERVICOS LTDA',
+          papel: 'HOMOLOGADO',
+          itemSequencial: 501,
+          valorHomologado: 19500.0,
+          dataResultado: '2026-06-02T03:00:00Z',
+        },
+      ],
+    },
+    {
+      title:
+        'Histórico de Participações de uma Empresa (Mapeamento Bidirecional)',
+      method: 'GET',
+      path: '/v1/empresas/{cnpj}/licitacoes',
+      strategy: 'Lookup direto por chave + agregação por edital (tabelas base)',
+      cache: 'Sem cache — leitura indexada (ix_part_empresa)',
+      requires: {
+        env: 'GATEWAY_LIC_INTEL_ENABLED',
+        label: 'Módulo Inteligência (Postgres dedicado)',
+        isOptional: true,
+      },
+      providers: ['PNCP — Fase de Resultados/Homologação'],
+      badges: [{ label: 'Mapeamento Bidirecional', tone: 'info' }],
+      description:
+        'Dado um CNPJ, lista todas as licitações em que a empresa participou — o lado inverso de /v1/licitacoes/{portal}/{identificador}/empresas. Retorna UMA LINHA POR EDITAL com os itens agregados (qtdItens, valorTotalHomologado). O CNPJ pode vir com ou sem máscara — é normalizado para 14 dígitos. Consulta as tabelas base (dado fresco). Requer o módulo de Inteligência ligado (Postgres dedicado).',
+      params: [
+        {
+          name: 'cnpj',
+          type: 'string',
+          description:
+            'CNPJ da empresa (com ou sem máscara; normalizado para 14 dígitos). Ex: 62232290000156.',
+        },
+      ],
+      headers: { 'X-Module': 'licitacoes-inteligencia' },
+      response: [
+        {
+          portal: 'comprasnet',
+          identificador: '50686322000104-2026-25',
+          numero: 'DV0368',
+          objeto:
+            'CONTRATAÇÃO DE EMPRESA ESPECIALIZADA NA MANUTENÇÃO DE EQUIPAMENTOS ELETRÔNICOS',
+          setor: 'OUTROS',
+          modalidade: 'Dispensa',
+          orgaoUf: 'SE',
+          orgaoMunicipioIbge: '2800308',
+          orgaoMunicipioNome: 'Aracaju',
+          papel: 'HOMOLOGADO',
+          qtdItens: 1,
+          valorTotalHomologado: 36420.0,
+          dataResultado: '2026-06-02T03:00:00Z',
+        },
+      ],
+    },
   ],
 };
