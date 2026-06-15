@@ -38,6 +38,24 @@ export function SelfHostSection() {
                 Virtual Threads (Project Loom).
               </p>
             </div>
+            <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-4 sm:p-6">
+              <div className="mb-2 text-sm font-bold sm:text-base">
+                PostgreSQL 16+{' '}
+                <span className="text-muted-foreground text-[10px] font-normal">
+                  (opcional)
+                </span>
+              </div>
+              <p className="text-muted-foreground text-xs sm:text-sm">
+                Store analítico dedicado do módulo Inteligência de Licitações
+                (cruzamento Licitações↔Empresas). Sobe junto no Docker Compose
+                (serviço <code className="text-primary">db</code>, com pg_trgm).
+                Só é necessário com{' '}
+                <code className="text-primary">
+                  GATEWAY_LIC_INTEL_ENABLED=true
+                </code>
+                .
+              </p>
+            </div>
           </div>
         </section>
 
@@ -52,11 +70,25 @@ export function SelfHostSection() {
             <div className="p-4 sm:p-6">
               <pre className="overflow-x-auto font-mono text-[10px] leading-relaxed text-emerald-400 sm:text-xs">
                 {`services:
-  cerne-gateway:
+  api:
     image: cernebr/gateway:latest
+    depends_on: [redis, db]
     environment:
       - SPRING_DATA_REDIS_HOST=redis
-      - CERNE_RESILIENCE_TIMEOUT=150ms`}
+      - CERNE_RESILIENCE_TIMEOUT=150ms
+      # Inteligência de Licitações (opt-in) — aponta para o Postgres 'db'
+      - GATEWAY_LIC_INTEL_ENABLED=true
+      - LIC_INTEL_DB_URL=jdbc:postgresql://db:5432/cerne_intel
+      - LIC_INTEL_DB_USER=cerne
+      - LIC_INTEL_DB_PASS=cerne
+  redis:
+    image: redis:7-alpine
+  db: # Postgres dedicado da Inteligência (pg_trgm habilitado no init)
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_DB=cerne_intel
+      - POSTGRES_USER=cerne
+      - POSTGRES_PASSWORD=cerne`}
               </pre>
             </div>
           </Card>
@@ -90,6 +122,22 @@ export function SelfHostSection() {
               {
                 key: 'SPRING_DATA_REDIS_HOST',
                 desc: 'Endereço do Redis para cache de alta performance e resiliência.',
+              },
+              {
+                key: 'GATEWAY_LIC_INTEL_ENABLED',
+                desc: 'Liga o módulo Inteligência de Licitações (cruzamento Licitações↔Empresas). OPT-IN (default false); requer o serviço Postgres "db".',
+              },
+              {
+                key: 'LIC_INTEL_DB_URL',
+                desc: 'JDBC do Postgres dedicado (ex: jdbc:postgresql://db:5432/cerne_intel). Acompanha LIC_INTEL_DB_USER e LIC_INTEL_DB_PASS.',
+              },
+              {
+                key: 'GATEWAY_LIC_INTEL_ENRICH_ENABLED',
+                desc: 'Liga o worker assíncrono de backfill que preenche CNAE/IBGE das empresas em background, rate-limited (não estoura os providers de CNPJ).',
+              },
+              {
+                key: 'GATEWAY_LIC_INTEL_SEED_ENABLED',
+                desc: 'OPT-IN: no boot, roda uma carga dirigida (ETL) do município LIC_INTEL_SEED_MUNICIPIO (default 2800308 = Aracaju). Ingestão completa é lenta — paralelizada por item com Virtual Threads.',
               },
             ].map(({ key, desc }) => (
               <div
