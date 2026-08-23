@@ -17,24 +17,24 @@ export default function StructuredData() {
     publisher: {
       '@type': 'Organization',
       name: 'CerneBR',
-      url: 'http://cernebr.dev.br/',
+      url: 'https://cernebr.dev.br/',
       logo: {
         '@type': 'ImageObject',
-        url: 'http://cernebr.dev.br/icon.png',
+        url: 'https://cernebr.dev.br/icon.png',
       },
     },
-    url: 'http://cernebr.dev.br/',
-    image: 'http://cernebr.dev.br/og-image.png',
+    url: 'https://cernebr.dev.br/',
+    image: 'https://cernebr.dev.br/og-image.png',
   };
 
   const websiteJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     name: 'Gateway Nacional',
-    url: 'http://cernebr.dev.br/',
+    url: 'https://cernebr.dev.br/',
     potentialAction: {
       '@type': 'SearchAction',
-      target: 'http://cernebr.dev.br/search?q={search_term_string}',
+      target: 'https://cernebr.dev.br/search?q={search_term_string}',
       'query-input': 'required name=search_term_string',
     },
   };

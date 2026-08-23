@@ -7,6 +7,6 @@ export default function robots(): MetadataRoute.Robots {
       allow: '/',
       disallow: '/private/',
     },
-    sitemap: 'http://cernebr.dev.br/sitemap.xml',
+    sitemap: 'https://cernebr.dev.br/sitemap.xml',
   };
 }

@@ -1,10 +1,11 @@
 import { MetadataRoute } from 'next';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = 'http://cernebr.dev.br';
+  const baseUrl = 'https://cernebr.dev.br';
 
-  // In a real app, you might fetch dynamic routes here
-  const routes = ['', '/docs', '/api', '/sobre'].map((route) => ({
+  // Apenas rotas que existem de fato em src/app — anunciar página inexistente
+  // no sitemap entrega 404 ao crawler e derruba a confiança no arquivo inteiro.
+  const routes = ['', '/docs', '/apoie'].map((route) => ({
     url: `${baseUrl}${route}`,
     lastModified: new Date(),
     changeFrequency: 'daily' as const,
