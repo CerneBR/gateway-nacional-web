@@ -32,12 +32,12 @@ export const metadata: Metadata = {
   },
   description:
     'Latência zero, Hedged Requests e resiliência extrema para consultas de CEP, CNPJ e FIPE. A infraestrutura de dados definitiva para o Brasil.',
-  metadataBase: new URL('http://cernebr.dev.br/'),
+  metadataBase: new URL('https://cernebr.dev.br/'),
   openGraph: {
     title: 'Cerne | Gateway Nacional de APIs (Self-Host)',
     description:
       'Latência zero, Hedged Requests e resiliência extrema para o Brasil.',
-    url: 'http://cernebr.dev.br/',
+    url: 'https://cernebr.dev.br/',
     siteName: 'Cerne API Gateway',
     images: [
       {

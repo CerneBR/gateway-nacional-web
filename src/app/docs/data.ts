@@ -531,9 +531,37 @@ export const endpoints: Record<string, Endpoint[]> = {
       },
     },
     {
+      title: 'CNPJ (Resumo Cadastral)',
+      method: 'GET',
+      path: '/api/v1/cnpj/{cnpj}',
+      strategy: 'Cascata Sequencial (BrasilAPI → ReceitaWS → MinhaReceita)',
+      cache: 'Hard: por CNPJ em Redis',
+      providers: ['BrasilAPI', 'ReceitaWS', 'MinhaReceita'],
+      description:
+        'Versão enxuta da consulta de CNPJ: devolve apenas identificação, situação e endereço resumido (~200 bytes contra ~2.9 KB do consolidado). Use esta rota quando só precisa validar existência/situação cadastral e preencher um formulário — o payload menor derruba custo de banda e tempo de parse em cenários de alto volume. Para quadro societário (QSA), enquadramento tributário, CNAEs secundários e histórico, use /api/v1/cadastral/cnpj/{cnpj}.',
+      params: [
+        {
+          name: 'cnpj',
+          type: 'string',
+          description: 'CNPJ com 14 dígitos numéricos, sem pontuação.',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: {
+        cnpj: '33000167000101',
+        razaoSocial: 'PETROLEO BRASILEIRO S A PETROBRAS',
+        nomeFantasia: 'PETROBRAS - EDISE',
+        cnaePrincipal: '600001',
+        status: 'ATIVA',
+        cep: '20031170',
+        uf: 'RJ',
+        municipio: 'RIO DE JANEIRO',
+      },
+    },
+    {
       title: 'ISBN (Dados Bibliográficos)',
       method: 'GET',
-      path: '/v1/isbn/{isbn}',
+      path: '/api/v1/isbn/{isbn}',
       strategy: 'Hedged Parallel',
       cache: 'Soft: 90d / Hard: 365d',
       providers: ['BrasilAPI', 'CBL', 'Google Books', 'Open Library'],
@@ -566,7 +594,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'CNAE (Classificação Econômica)',
       method: 'GET',
-      path: '/v1/cadastral/cnae/{codigo}',
+      path: '/api/v1/cadastral/cnae/{codigo}',
       strategy: 'Sequential Fallback',
       cache: 'Hard: 30d',
       providers: ['IBGE', 'Local Snapshot'],
@@ -757,7 +785,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'DDD (ANATEL)',
       method: 'GET',
-      path: '/v1/cadastral/ddd/{ddd}',
+      path: '/api/v1/cadastral/ddd/{ddd}',
       strategy: 'Cascata Hierárquica (ANATEL → BrasilAPI)',
       cache: 'Soft: 90d / Hard: 365d',
       providers: ['ANATEL (Oficial)', 'BrasilAPI'],
@@ -800,7 +828,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Taxas & Indicadores',
       method: 'GET',
-      path: '/v1/financeiro/taxas/{sigla}',
+      path: '/api/v1/taxas/{sigla}',
       strategy: 'Hedged Request',
       cache: 'Hard: 1h',
       providers: ['BrasilAPI', 'BCB SGS', 'HG Brasil'],
@@ -819,30 +847,52 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Bancos (Catálogo)',
       method: 'GET',
-      path: '/v1/bancos/{codigo}',
+      path: '/api/v1/bancos/{codigo}',
       strategy: 'Sequential Fallback',
       cache: 'Hard: 30d',
       providers: ['BrasilAPI', 'Local BACEN Dump'],
-      description: 'Catálogo completo de bancos brasileiros (COMPE/ISPB).',
+      description:
+        'Consulta uma instituição financeira pelo código de compensação (COMPE). Para a listagem completa use GET /api/v1/bancos — este caminho aceita apenas um código.',
       params: [
         {
           name: 'codigo',
           type: 'string',
-          description: "Código COMPE ou 'all' para lista completa.",
+          description:
+            'Código COMPE com 3 dígitos, incluindo zeros à esquerda (ex.: 001 para o Banco do Brasil).',
         },
       ],
       headers: { 'X-Cache': 'HIT' },
       response: {
         ispb: '00000000',
-        nome: 'BANCO DO BRASIL S.A.',
-        codigo: 1,
-        fullName: 'Banco do Brasil S.A.',
+        nome: 'BCO DO BRASIL S.A.',
+        codigo: '001',
+        nomeCompleto: 'Banco do Brasil S.A.',
       },
+    },
+    {
+      title: 'Bancos (Catálogo Completo)',
+      method: 'GET',
+      path: '/api/v1/bancos',
+      strategy: 'Sequential Fallback',
+      cache: 'Hard: 30d',
+      providers: ['BrasilAPI', 'Local BACEN Dump'],
+      description:
+        'Retorna o catálogo completo de instituições registradas no BACEN (465 registros) com ISPB, código de compensação e razão social. Cacheado por 30 dias — cadastro bancário muda raramente. Se ambos os provedores caírem, o dump local do BACEN embarcado no jar assume, de modo que esta rota não depende de rede para responder.',
+      params: [],
+      headers: { 'X-Cache': 'HIT' },
+      response: [
+        {
+          ispb: '00000000',
+          nome: 'BCO DO BRASIL S.A.',
+          codigo: '001',
+          nomeCompleto: 'Banco do Brasil S.A.',
+        },
+      ],
     },
     {
       title: 'PIX (Participantes)',
       method: 'GET',
-      path: '/v1/financeiro/pix/participants',
+      path: '/api/v1/financeiro/pix/participants',
       strategy: 'Cascata Inteligente (BrasilAPI → BCB CSV)',
       cache: 'Refresh-Ahead (6h/24h)',
       providers: ['BrasilAPI', 'BCB (CSV Oficial)'],
@@ -895,7 +945,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Câmbio (Cotação de Pares)',
       method: 'GET',
-      path: '/v1/financeiro/cambio/{pares}',
+      path: '/api/v1/financeiro/cambio/{pares}',
       strategy: 'Tiered Hedge — PTAX → AwesomeAPI',
       cache: 'Hard: 3 min (chave normalizada)',
       providers: ['BrasilAPI (PTAX)', 'BCB Olinda (PTAX)', 'AwesomeAPI'],
@@ -991,7 +1041,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'CVM - Corretoras',
       method: 'GET',
-      path: '/v1/financeiro/cvm/corretoras',
+      path: '/api/v1/financeiro/cvm/corretoras',
       strategy: 'Cascata Hierárquica (CVM → BrasilAPI)',
       cache: 'Soft: 7d / Hard: 30d',
       providers: ['CVM (Oficial)', 'BrasilAPI'],
@@ -1017,7 +1067,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'CVM - Corretoras (Lookup)',
       method: 'GET',
-      path: '/v1/financeiro/cvm/corretoras/{cnpj}',
+      path: '/api/v1/financeiro/cvm/corretoras/{cnpj}',
       strategy: 'O(1) Memory Lookup',
       cache: 'Soft: 7d / Hard: 30d',
       providers: ['CVM (Dump Intermediários)'],
@@ -1042,7 +1092,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'CVM - Fundos',
       method: 'GET',
-      path: '/v1/financeiro/cvm/fundos',
+      path: '/api/v1/financeiro/cvm/fundos',
       strategy: 'Cascata Hierárquica (CVM → BrasilAPI)',
       cache: 'Soft: 7d / Hard: 30d',
       providers: ['CVM (Oficial)', 'BrasilAPI'],
@@ -1070,7 +1120,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'CVM - Fundos (Detalhe)',
       method: 'GET',
-      path: '/v1/financeiro/cvm/fundos/{cnpj}',
+      path: '/api/v1/financeiro/cvm/fundos/{cnpj}',
       strategy: 'O(1) Memory Lookup',
       cache: 'Soft: 7d / Hard: 30d',
       providers: ['CVM (Dump FI)'],
@@ -1090,7 +1140,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'B3 - Tickers (Ações)',
       method: 'GET',
-      path: '/v1/financeiro/b3/acoes',
+      path: '/api/v1/financeiro/b3/acoes',
       strategy: 'Cascata Hierárquica (B3 → BrasilAPI)',
       cache: 'Soft: 7d / Hard: 30d',
       providers: ['B3 (Oficial)', 'BrasilAPI'],
@@ -1113,7 +1163,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'B3 - Tickers (Fundos)',
       method: 'GET',
-      path: '/v1/financeiro/b3/fundos/{tipo}',
+      path: '/api/v1/financeiro/b3/fundos/{tipo}',
       strategy: 'Cascata Hierárquica (B3 → BrasilAPI)',
       cache: 'Soft: 7d / Hard: 30d',
       providers: ['B3 (Oficial)', 'BrasilAPI'],
@@ -1652,6 +1702,34 @@ export const endpoints: Record<string, Endpoint[]> = {
       },
     },
     {
+      title: 'Auto-Discovery KBB (Snapshot do Índice L1)',
+      method: 'GET',
+      path: '/api/v1/avaliacao/kbb-discovery/index',
+      strategy: 'Leitura direta do índice em memória (sem I/O externo)',
+      cache: 'N/A — reflete o estado vivo do índice',
+      providers: ['Índice L1 em memória (SEED + RUNTIME + DYNAMIC)'],
+      badges: [{ label: 'Observabilidade / Diagnóstico', tone: 'info' }],
+      description:
+        'Devolve o conteúdo atual do índice L1 do Discovery Layer — todas as rotas FIPE → KBB conhecidas pela instância, chaveadas por `{codigoFipe}::{anoModelo}`. Cada entrada traz o campo `source`, que revela a procedência: SEED (embarcada no classpath via fipe_kbb_map.json), RUNTIME (re-hidratada do disco entre reinícios) ou DYNAMIC (descoberta em runtime pela busca no portal). Complementa a rota de resolução: enquanto `/kbb-discovery` resolve um veículo específico, esta expõe o índice inteiro sem disparar nenhuma raspagem. Casos de uso: inspecionar o estado do cache sem dar tail no log, diagnosticar "veículo não mapeado" conferindo se a rota já foi aprendida, e catalogar rotas DYNAMIC para promoção a SEED em uma próxima release. Sem chamada externa e sem FlareSolverr — responde em microssegundos. Atenção ao volume: o payload cresce junto com o índice conforme rotas DYNAMIC são descobertas, então em instâncias antigas a resposta pode ser bem maior que o exemplo abaixo.',
+      params: [],
+      headers: { 'X-Kbb-Discovery-L1-Size': '3' },
+      response: {
+        '005340-0::2018': {
+          fipeCode: '005340-0',
+          kbbId: 3217,
+          slugMarca: 'volkswagen',
+          slugModelo: 'gol',
+          slugVersao: '1-0-flex',
+          categoria: 'hatchback',
+          anoModelo: 2018,
+          urlTemplate:
+            'https://kbb.com.br/sp/2018/hatchback/volkswagen/gol/1-0-flex/3217/preco-de-{canal}/',
+          source: 'SEED',
+          discoveredAt: '2026-05-15T00:00:00Z',
+        },
+      },
+    },
+    {
       title: 'Histórico Veicular (Leilão + Sinistro)',
       method: 'GET',
       path: '/api/v1/historico/{placa}',
@@ -1923,7 +2001,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'NCM (Mercosul)',
       method: 'GET',
-      path: '/api/v1/ncm/{codigo}',
+      path: '/api/v1/fiscal/ncm/{codigo}',
       strategy: 'Sequential Fallback',
       cache: 'Hard: 30d',
       providers: ['BrasilAPI', 'Siscomex'],
@@ -1940,7 +2018,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'CFOP (Operações)',
       method: 'GET',
-      path: '/api/v1/cfop/{codigo}',
+      path: '/api/v1/fiscal/cfop/{codigo}',
       strategy: 'In-Memory Repository',
       cache: 'None',
       providers: ['Convênio SINIEF'],
@@ -3312,6 +3390,36 @@ export const endpoints: Record<string, Endpoint[]> = {
       ],
     },
     {
+      title: 'Próximo Dia Útil',
+      method: 'GET',
+      path: '/api/v1/calendario/proximo-dia-util',
+      strategy: 'Sequential Fallback (reusa o catálogo de feriados)',
+      cache: 'Hard: 365d',
+      providers: ['BrasilAPI', 'Nager.Date', 'In-Memory Meeus'],
+      description:
+        'A partir de uma data-base, devolve o próximo dia útil — pulando sábados, domingos e feriados. Quando a data-base já é um dia útil, ela mesma é devolvida (diasAdicionados = 0). Informando siglaUf, o cálculo passa a considerar também os feriados estaduais daquela UF, além dos nacionais; sem a UF, apenas os nacionais são pulados. Casos de uso: cálculo de vencimento de boleto, prazo processual, data de compensação e SLA contratual em dias úteis.',
+      params: [
+        {
+          name: 'data',
+          type: 'string',
+          description:
+            'Data-base no formato ISO-8601 yyyy-MM-dd (ex.: 2024-01-01). Formato diferente devolve 400.',
+        },
+        {
+          name: 'siglaUf',
+          type: 'string',
+          description:
+            'Sigla da UF com 2 letras. OPCIONAL — quando informada, feriados estaduais também são considerados.',
+        },
+      ],
+      headers: { 'X-Cache': 'HIT' },
+      response: {
+        dataBase: '2024-01-01',
+        proximoDiaUtil: '2024-01-02',
+        diasAdicionados: 1,
+      },
+    },
+    {
       title: 'Rastreio (Correios)',
       method: 'GET',
       path: '/api/v1/rastreio/{codigo}',
@@ -3826,7 +3934,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Licitações Ativas (Agregação Unificada)',
       method: 'GET',
-      path: '/v1/licitacoes/ativas',
+      path: '/api/v1/licitacoes/ativas',
       strategy: 'Cascata Sequencial + RAC + Normalização de DTO',
       cache: 'Soft: 30m / Hard: 12h (licitacoesAtivas)',
       requires: {
@@ -3920,7 +4028,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Detalhe de Licitação (Itens + Anexos + Datas-marco)',
       method: 'GET',
-      path: '/v1/licitacoes/{portal}/{identificador}',
+      path: '/api/v1/licitacoes/{portal}/{identificador}',
       strategy: 'Single-Provider + RAC + Normalização de DTO',
       cache: 'Soft: 2h / Hard: 12h (licitacoesDetalhe)',
       requires: {
@@ -4018,7 +4126,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Prospecção de Empresas (Inteligência B2B / CRM)',
       method: 'GET',
-      path: '/v1/inteligencia/prospeccao',
+      path: '/api/v1/inteligencia/prospeccao',
       strategy:
         'Materialized View (mv_prospeccao) + Filtros Dinâmicos + Paginação',
       cache: 'Read-model Postgres (REFRESH CONCURRENTLY pós-ETL / cron 5m)',
@@ -4144,7 +4252,7 @@ export const endpoints: Record<string, Endpoint[]> = {
     {
       title: 'Participantes de uma Licitação (Mapeamento Bidirecional)',
       method: 'GET',
-      path: '/v1/licitacoes/{portal}/{identificador}/empresas',
+      path: '/api/v1/licitacoes/{portal}/{identificador}/empresas',
       strategy: 'Lookup direto por chave (tabelas base, dado fresco)',
       cache: 'Sem cache — leitura indexada (ix_part_licitacao)',
       requires: {
@@ -4197,7 +4305,7 @@ export const endpoints: Record<string, Endpoint[]> = {
       title:
         'Histórico de Participações de uma Empresa (Mapeamento Bidirecional)',
       method: 'GET',
-      path: '/v1/empresas/{cnpj}/licitacoes',
+      path: '/api/v1/empresas/{cnpj}/licitacoes',
       strategy: 'Lookup direto por chave + agregação por edital (tabelas base)',
       cache: 'Sem cache — leitura indexada (ix_part_empresa)',
       requires: {

@@ -51,17 +51,20 @@ const staggerItem = {
 } as any;
 
 export default function Home() {
+  // Exemplos deliberadamente sem SDK: o gateway é HTTP/JSON puro e público
+  // (sem camada de autenticação), então o cliente nativo de cada linguagem
+  // já basta — e o exemplo continua verdadeiro sem depender de um pacote
+  // publicado. Path real é /api/v1/**.
   const codeExamples = {
-    curl: `curl -X GET "https://api.cernebr.dev.br/v1/cep/01001000" \\
-  -H "Authorization: Bearer YOUR_TOKEN"`,
-    ts: `import { Cerne } from "@cernebr/sdk";
+    curl: `curl -X GET "https://api.cernebr.dev.br/api/v1/cep/01001000"`,
+    ts: `const res = await fetch(
+  "https://api.cernebr.dev.br/api/v1/cep/01001000"
+);
+const data = await res.json();`,
+    python: `import requests
 
-const cerne = new Cerne("YOUR_TOKEN");
-const data = await cerne.cadastral.getCEP("01001000");`,
-    python: `from cerne import Cerne
-
-client = Cerne("YOUR_TOKEN")
-data = client.cadastral.get_cep("01001000")`,
+res = requests.get("https://api.cernebr.dev.br/api/v1/cep/01001000")
+data = res.json()`,
   };
 
   return (
