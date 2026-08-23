@@ -1702,6 +1702,34 @@ export const endpoints: Record<string, Endpoint[]> = {
       },
     },
     {
+      title: 'Auto-Discovery KBB (Snapshot do Índice L1)',
+      method: 'GET',
+      path: '/api/v1/avaliacao/kbb-discovery/index',
+      strategy: 'Leitura direta do índice em memória (sem I/O externo)',
+      cache: 'N/A — reflete o estado vivo do índice',
+      providers: ['Índice L1 em memória (SEED + RUNTIME + DYNAMIC)'],
+      badges: [{ label: 'Observabilidade / Diagnóstico', tone: 'info' }],
+      description:
+        'Devolve o conteúdo atual do índice L1 do Discovery Layer — todas as rotas FIPE → KBB conhecidas pela instância, chaveadas por `{codigoFipe}::{anoModelo}`. Cada entrada traz o campo `source`, que revela a procedência: SEED (embarcada no classpath via fipe_kbb_map.json), RUNTIME (re-hidratada do disco entre reinícios) ou DYNAMIC (descoberta em runtime pela busca no portal). Complementa a rota de resolução: enquanto `/kbb-discovery` resolve um veículo específico, esta expõe o índice inteiro sem disparar nenhuma raspagem. Casos de uso: inspecionar o estado do cache sem dar tail no log, diagnosticar "veículo não mapeado" conferindo se a rota já foi aprendida, e catalogar rotas DYNAMIC para promoção a SEED em uma próxima release. Sem chamada externa e sem FlareSolverr — responde em microssegundos. Atenção ao volume: o payload cresce junto com o índice conforme rotas DYNAMIC são descobertas, então em instâncias antigas a resposta pode ser bem maior que o exemplo abaixo.',
+      params: [],
+      headers: { 'X-Kbb-Discovery-L1-Size': '3' },
+      response: {
+        '005340-0::2018': {
+          fipeCode: '005340-0',
+          kbbId: 3217,
+          slugMarca: 'volkswagen',
+          slugModelo: 'gol',
+          slugVersao: '1-0-flex',
+          categoria: 'hatchback',
+          anoModelo: 2018,
+          urlTemplate:
+            'https://kbb.com.br/sp/2018/hatchback/volkswagen/gol/1-0-flex/3217/preco-de-{canal}/',
+          source: 'SEED',
+          discoveredAt: '2026-05-15T00:00:00Z',
+        },
+      },
+    },
+    {
       title: 'Histórico Veicular (Leilão + Sinistro)',
       method: 'GET',
       path: '/api/v1/historico/{placa}',
