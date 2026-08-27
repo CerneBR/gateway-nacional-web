@@ -58,7 +58,7 @@ export interface Endpoint {
   response: any;
   requires?: { env: string; label: string; isOptional?: boolean };
   /** Selos de autoridade técnica/regulatória renderizados no sub-header. */
-  badges?: { label: string; tone?: 'official' | 'info' }[];
+  badges?: { label: string; tone?: 'official' | 'info' | 'warning' }[];
 }
 
 export const endpoints: Record<string, Endpoint[]> = {
@@ -3909,10 +3909,10 @@ export const endpoints: Record<string, Endpoint[]> = {
       path: '/api/v1/licitacoes/custos-mao-de-obra',
       strategy: 'Mineração Interna + Cache',
       cache: 'Soft: 24h / Hard: 7d',
-      providers: ['PNCP/ComprasNet Data'],
-      badges: [{ label: 'Fonte PNCP/ComprasNet', tone: 'official' }],
+      providers: ['— (nenhum; dado sintético)'],
+      badges: [{ label: 'PLACEHOLDER — dado sintético', tone: 'warning' }],
       description:
-        'Extrai a média de valor homem/hora homologado em certames recentes. A engine de mineração interna analisa contratos do PNCP e ComprasNet para prover benchmarks de custos para novas licitações.',
+        "PLACEHOLDER SINTÉTICO — este endpoint NÃO consulta dado real. Os valores saem de um Random semeado pelo hash de ibge+cbo: são estáveis para a mesma consulta (o que faz parecer dado real em teste), mas são inventados. A resposta declara isso em fonte='SINTETICO' e no campo aviso, e a chamada devolve o header X-Data-Source: synthetic. NÃO use para precificar proposta. Para virar dado real faltam: (1) mapeamento CBO → itens/serviços contratados, inexistente no schema analítico; (2) leitura de valorUnitarioHomologado da fase de resultados do PNCP (já ingerido em participacao); (3) agregação por município do órgão.",
       params: [
         {
           name: 'ibge',
@@ -3928,7 +3928,9 @@ export const endpoints: Record<string, Endpoint[]> = {
         valorHomemHoraMedio: 90.0,
         valorHomemHoraMaximo: 126.0,
         dataReferencia: '2026-05',
-        fonte: 'PNCP/ComprasNet',
+        fonte: 'SINTETICO',
+        aviso:
+          'Valores gerados sinteticamente a partir de ibge+cbo — placeholder de desenvolvimento, NÃO derivado de contratos do PNCP. Não usar para precificação de proposta.',
       },
     },
     {
@@ -3942,19 +3944,24 @@ export const endpoints: Record<string, Endpoint[]> = {
         label: 'Captcha Key (Opcional)',
         isOptional: true,
       },
-      providers: ['ComprasNet / PNCP (Oficial)', 'Licitanet', 'BNC', 'BLL'],
+      providers: [
+        'PNCP — Portal Nacional de Compras Públicas (Oficial)',
+        'Licitanet',
+        'BNC',
+        'BLL',
+      ],
       badges: [
         { label: 'PNCP — Fonte Oficial (Lei 14.133/2021)', tone: 'official' },
         { label: 'Contrato Canônico Unificado', tone: 'info' },
       ],
       description:
-        "Lista licitações publicadas e em fase de propostas em UM ÚNICO contrato canônico (LicitacaoResumoDTO), combinando o estado dos 4 portais. Filtros opcionais por portal, UF e modalidade. Engine de Resiliência em DUAS camadas: (1) CASCATA SEQUENCIAL — não usa hedge porque a BLL e o BNC são portais sensíveis a martelagem (bloqueiam IPs sob carga); rodar 4 chamadas em paralelo a cada refresh-ahead violaria a quota. A ordem de cascata é ComprasNet → Licitanet → BNC → BLL (do REST mais barato ao scraping mais pesado). (2) REFRESH-AHEAD CACHE com Soft-TTL 30m e Hard-TTL 12h — chaves quentes (filtros usados por dashboards B2B em tempo de pregão) refrescam em background sem prejudicar o consumidor; cache distribuído via Redis para todos os pods. DEGRADAÇÃO PARCIAL: se um ou dois portais falharem, a resposta ainda é 200 com o array 'portaisFalhos' populado — o ERP/dashboard decide se aceita a parcial ou marca a coleta como incompleta. Filtros por UF no BLL/BNC exigem a configuração de um Captcha Solver (CapSolver/2Captcha), caso contrário o gateway degrada para o scraping da página inicial sem filtros geográficos server-side. 503 só é emitido quando os 4 portais falham simultaneamente e não há cache stale para servir.",
+        "Lista licitações publicadas e em fase de propostas em UM ÚNICO contrato canônico (LicitacaoResumoDTO), combinando o estado dos 4 portais. NOMENCLATURA: o portal federal é o PNCP (slug 'pncp') — 'comprasnet' segue aceito na ENTRADA como alias legado, mas a SAÍDA sempre traz 'pncp'. FILTROS: portal, UF e modalidade delimitam o que o gateway BUSCA nos portais (entram na chave de cache); q, aberturaDe/aberturaAte, valorMin/valorMax, orgao, municipio, sort/order e page/size delimitam o que o consumidor VÊ do que já foi buscado — rodam sobre o agregado cacheado, então refinar o recorte ou virar página NÃO custa round-trip aos portais. PAGINAÇÃO: size default 20, teto 200; 'total' no envelope é a contagem do conjunto filtrado inteiro, não o tamanho da página. Ordenação default por dataAbertura crescente com desempate estável por portal+identificador — sem isso a página 1 seria só PNCP (ordem da cascata). Engine de Resiliência em DUAS camadas: (1) CASCATA SEQUENCIAL — não usa hedge porque a BLL e o BNC são portais sensíveis a martelagem (bloqueiam IPs sob carga); rodar 4 chamadas em paralelo a cada refresh-ahead violaria a quota. A ordem de cascata é PNCP → Licitanet → BNC → BLL (do REST mais barato ao scraping mais pesado). (2) REFRESH-AHEAD CACHE com Soft-TTL 30m e Hard-TTL 12h — chaves quentes (filtros usados por dashboards B2B em tempo de pregão) refrescam em background sem prejudicar o consumidor; cache distribuído via Redis para todos os pods. DEGRADAÇÃO PARCIAL: se um ou dois portais falharem, a resposta ainda é 200 com o array 'portaisFalhos' populado — o ERP/dashboard decide se aceita a parcial ou marca a coleta como incompleta. Filtros por UF no BLL/BNC exigem a configuração de um Captcha Solver (CapSolver/2Captcha), caso contrário o gateway degrada para o scraping da página inicial sem filtros geográficos server-side. 503 só é emitido quando os 4 portais falham simultaneamente e não há cache stale para servir.",
       params: [
         {
           name: 'portal',
           type: 'string',
           description:
-            'Restringe a um portal específico: comprasnet, bll, bnc, licitanet. Default: agrega todos os 4.',
+            "Restringe a um portal específico: pncp, bll, bnc, licitanet. Default: agrega todos os 4. 'comprasnet' é alias legado de 'pncp'.",
         },
         {
           name: 'uf',
@@ -3968,22 +3975,92 @@ export const endpoints: Record<string, Endpoint[]> = {
           description:
             'Modalidade canônica: pregao_eletronico, pregao_presencial, concorrencia, dispensa, inexigibilidade, leilao, concurso, dialogo_competitivo.',
         },
+        {
+          name: 'q',
+          type: 'string',
+          description:
+            'Busca por palavra-chave em objeto, número, órgão, município e identificador. Case- e acento-insensitive; TODOS os tokens precisam casar (AND). Ex: q=notebook educacao.',
+        },
+        {
+          name: 'aberturaDe',
+          type: 'string (ISO-8601)',
+          description:
+            'Abertura da sessão a partir de. Registros sem dataAbertura publicada são excluídos quando há janela.',
+        },
+        {
+          name: 'aberturaAte',
+          type: 'string (ISO-8601)',
+          description:
+            'Abertura da sessão até. Mesma regra de exclusão de nulos.',
+        },
+        {
+          name: 'valorMin',
+          type: 'number',
+          description:
+            'Valor estimado mínimo em BRL. Exclui licitações sem valor publicado — vários portais omitem a estimativa.',
+        },
+        {
+          name: 'valorMax',
+          type: 'number',
+          description:
+            'Valor estimado máximo em BRL. Mesma regra de exclusão de nulos.',
+        },
+        {
+          name: 'orgao',
+          type: 'string',
+          description:
+            'Nome do órgão promotor — match parcial, acento-insensitive. Ex: orgao=secretaria de educacao.',
+        },
+        {
+          name: 'municipio',
+          type: 'string',
+          description:
+            'Município sede do órgão — match parcial, acento-insensitive. Ex: municipio=aracaju.',
+        },
+        {
+          name: 'sort',
+          type: 'string',
+          description:
+            'Campo de ordenação: abertura (default), encerramento, valor, orgao.',
+        },
+        {
+          name: 'order',
+          type: 'string',
+          description:
+            'Direção: asc (default) ou desc. Registros sem o campo ordenado ficam SEMPRE ao fim, nas duas direções.',
+        },
+        {
+          name: 'page',
+          type: 'integer',
+          description: 'Índice da página, 0-based. Default 0.',
+        },
+        {
+          name: 'size',
+          type: 'integer',
+          description:
+            'Itens por página. Default 20, teto 200. ATENÇÃO: antes da paginação o endpoint devolvia o agregado inteiro.',
+        },
       ],
       headers: {
         'X-Cache': 'HIT',
-        'X-Cascade': 'ComprasNet→Licitanet→BNC→BLL',
-        'X-Portais-Respondidos': 'comprasnet,licitanet,bnc',
+        'X-Cascade': 'full',
+        'X-Total-Count': '47',
+        'X-Total-Pages': '3',
+        'X-Portais-Respondidos': 'pncp,licitanet,bnc',
         'X-Portais-Falhos': 'bll',
         ETag: '"licitacoes-ativas-SP-pregao_eletronico-v2"',
       },
       response: {
         total: 47,
-        portaisRespondidos: ['comprasnet', 'licitanet', 'bnc'],
+        pagina: 0,
+        tamanho: 20,
+        totalPaginas: 3,
+        portaisRespondidos: ['pncp', 'licitanet', 'bnc'],
         portaisFalhos: ['bll'],
         coletadoEm: '2026-05-11T13:45:00Z',
         resultados: [
           {
-            portal: 'comprasnet',
+            portal: 'pncp',
             identificador: '00394460000141-2026-1230',
             numero: 'Pregão Eletrônico 123/2026',
             objetoResumido:
@@ -4036,16 +4113,21 @@ export const endpoints: Record<string, Endpoint[]> = {
         label: 'Captcha Key (Opcional)',
         isOptional: true,
       },
-      providers: ['ComprasNet / PNCP', 'Licitanet', 'BNC', 'BLL (Jsoup)'],
+      providers: [
+        'PNCP (inclui ComprasNet federal)',
+        'Licitanet',
+        'BNC',
+        'BLL (Jsoup)',
+      ],
       badges: [{ label: 'Contrato Canônico Estendido', tone: 'info' }],
       description:
-        "Resolve um edital específico no portal indicado e devolve o contrato canônico EXPANDIDO: itens/lotes com quantidade, unidade, código de catálogo (CATSER/CATMAT no caso federal), valor estimado e flag ME/EPP; anexos (edital, termo de referência, planilha de quantitativos) com URL absoluta no portal; datas-marco (publicação, abertura, encerramento) já normalizadas em UTC; rótulo BRUTO da modalidade preservado em modalidadeOriginal — útil para casos como 'Pregão Eletrônico — SRP' ou 'Reabertura' que o normalizador dobra em PREGAO_ELETRONICO mas o cliente final pode querer ver intacto. Identificador segue o padrão exposto na listagem: para ComprasNet, formato '{cnpjOrgao}-{ano}-{sequencial}' (ex: 00394460000141-2026-1230); para BLL/BNC/Licitanet, slug interno do portal. Em caso de portal fora ou Circuit Breaker aberto, devolve 503 ProblemDetail (RFC 7807) com o providerName em problem.provider e traceId para correlação no Grafana. Captcha Solver opcional melhora a taxa de sucesso no BLL/BNC. 404 determinístico quando o portal responde mas o identificador não existe — distingue 'não localizado' de 'não pude verificar'.",
+        "Resolve um edital específico no portal indicado e devolve o contrato canônico EXPANDIDO: itens/lotes com quantidade, unidade, código de catálogo (CATSER/CATMAT no caso federal), valor estimado e flag ME/EPP; anexos (edital, termo de referência, planilha de quantitativos) com URL absoluta no portal; datas-marco (publicação, abertura, encerramento) já normalizadas em UTC; rótulo BRUTO da modalidade preservado em modalidadeOriginal — útil para casos como 'Pregão Eletrônico — SRP' ou 'Reabertura' que o normalizador dobra em PREGAO_ELETRONICO mas o cliente final pode querer ver intacto. Identificador segue o padrão exposto na listagem: para o PNCP, formato '{cnpjOrgao}-{ano}-{sequencial}' (ex: 00394460000141-2026-1230); para BLL/BNC/Licitanet, slug interno do portal. Em caso de portal fora ou Circuit Breaker aberto, devolve 503 ProblemDetail (RFC 7807) com o providerName em problem.provider e traceId para correlação no Grafana. Captcha Solver opcional melhora a taxa de sucesso no BLL/BNC. 404 determinístico quando o portal responde mas o identificador não existe — distingue 'não localizado' de 'não pude verificar'.",
       params: [
         {
           name: 'portal',
           type: 'string',
           description:
-            'Slug do portal de origem: comprasnet, bll, bnc, licitanet.',
+            "Slug do portal de origem: pncp, bll, bnc, licitanet ('comprasnet' aceito como alias legado).",
         },
         {
           name: 'identificador',
@@ -4058,10 +4140,10 @@ export const endpoints: Record<string, Endpoint[]> = {
         'X-Cache': 'MISS',
         'X-Source': 'PNCP-ComprasNet',
         'X-Provider-Latency-Ms': '412',
-        ETag: '"licit-comprasnet-00394460000141-2026-1230"',
+        ETag: '"licit-pncp-00394460000141-2026-1230"',
       },
       response: {
-        portal: 'comprasnet',
+        portal: 'pncp',
         identificador: '00394460000141-2026-1230',
         numero: 'Pregão Eletrônico 123/2026',
         objeto:
@@ -4268,7 +4350,8 @@ export const endpoints: Record<string, Endpoint[]> = {
         {
           name: 'portal',
           type: 'string',
-          description: 'Slug do portal: comprasnet, bll, bnc, licitanet.',
+          description:
+            "Slug do portal: pncp, bll, bnc, licitanet ('comprasnet' aceito como alias legado).",
         },
         {
           name: 'identificador',
@@ -4328,7 +4411,7 @@ export const endpoints: Record<string, Endpoint[]> = {
       headers: { 'X-Module': 'licitacoes-inteligencia' },
       response: [
         {
-          portal: 'comprasnet',
+          portal: 'pncp',
           identificador: '50686322000104-2026-25',
           numero: 'DV0368',
           objeto:
