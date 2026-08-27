@@ -67,23 +67,31 @@ export function EndpointCard({ endpoint }: Props) {
                     'flex items-center gap-1.5 rounded-md px-2 py-1',
                     badge.tone === 'official'
                       ? 'border border-emerald-500/20 bg-emerald-500/10'
-                      : 'border border-blue-500/20 bg-blue-500/10'
+                      : badge.tone === 'warning'
+                        ? 'border border-amber-500/30 bg-amber-500/10'
+                        : 'border border-blue-500/20 bg-blue-500/10'
                   )}
                 >
-                  <Shield
-                    className={cn(
-                      'h-3 w-3',
-                      badge.tone === 'official'
-                        ? 'text-emerald-400'
-                        : 'text-blue-400'
-                    )}
-                  />
+                  {badge.tone === 'warning' ? (
+                    <AlertTriangle className="h-3 w-3 text-amber-400" />
+                  ) : (
+                    <Shield
+                      className={cn(
+                        'h-3 w-3',
+                        badge.tone === 'official'
+                          ? 'text-emerald-400'
+                          : 'text-blue-400'
+                      )}
+                    />
+                  )}
                   <span
                     className={cn(
                       'text-[9px] font-bold tracking-tighter uppercase',
                       badge.tone === 'official'
                         ? 'text-emerald-400'
-                        : 'text-blue-400'
+                        : badge.tone === 'warning'
+                          ? 'text-amber-400'
+                          : 'text-blue-400'
                     )}
                   >
                     {badge.label}
